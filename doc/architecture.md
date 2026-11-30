@@ -148,6 +148,7 @@ const { session } = await createAgentSession({
 
 - 黑白漫画（`manga-bw`，3:4，线稿 + 网点）
 - 全彩国漫（`manhua-color`，3:4，赛璐璐上色）
+- 日漫（`anime-color`，3:4，日系线稿、彩色彩绘）
 - 竖屏条漫（`webtoon`，9:16，纵向滚动）
 - 自定义（`ctx.ui.editor` 输入风格描述与比例）
 
@@ -546,6 +547,7 @@ for each issue:
 |---|---|---|---|
 | 黑白漫画 | `manga-bw` | `3:4` | modern seinen manga in strict black and white, monochrome ink, screentone, no color |
 | 全彩国漫 | `manhua-color` | `3:4` | Chinese manhua, full color, cel shading, crisp outlines, vibrant but controlled palette |
+| 日漫 | `anime-color` | `3:4` | Japanese anime style, full color, clean expressive ink lineart, cel shading with soft gradients, vivid natural palette, detailed eyes and hair, dynamic cinematic composition |
 | 竖屏条漫 | `webtoon` | `9:16` | Korean webtoon style, full color, soft gradients, vertical composition, generous negative space |
 | 自定义 | `custom` | `3:4` | 用户输入（`ctx.ui.editor`），系统追加 lockedTokens |
 

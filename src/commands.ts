@@ -125,7 +125,7 @@ const HELP = `mz_automanga · 多 Agent 漫画流水线
   /manga help
 
 角色：${ROLE_IDS.join(" | ")}
-画风：manga-bw | manhua-color | webtoon | custom`;
+画风：manga-bw | manhua-color | anime-color | webtoon | custom`;
 
 export async function handleMangaCommand(
 	input: string,

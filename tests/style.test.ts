@@ -55,6 +55,17 @@ test("manga-bw style carries an explicit black-and-white color lock", () => {
 	assert.match(color, /full color/i);
 });
 
+test("anime-color style is full color and carries the japanese anime prompt", () => {
+	const style = makeStyle("anime-color");
+	assert.equal(style.ratio, "3:4");
+	const prompt = composeStylePrompt(style);
+	assert.match(prompt, /Japanese anime style/i);
+	assert.match(prompt, /full color/i);
+	assert.doesNotMatch(prompt, /COLOR LOCK/);
+	for (const token of style.lockedTokens) assert.ok(prompt.includes(token));
+	assert.equal(enforceStylePrompt("wide shot", style), "wide shot");
+});
+
 test("style enforcement appends the mono lock to stale agent prompts", () => {
 	const style = makeStyle("manga-bw");
 	const stale = "wide shot, LIN on a roof. modern seinen manga, clean confident lineart, screentone shading, high contrast";

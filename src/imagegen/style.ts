@@ -28,6 +28,12 @@ export const STYLE_PRESETS: Record<
 		prompt:
 			"Chinese manhua, full color, cel shading, crisp outlines, vibrant but controlled palette",
 	},
+	"anime-color": {
+		label: "日漫",
+		ratio: "3:4",
+		prompt:
+			"Japanese anime style, full color, clean expressive ink lineart, cel shading with soft gradients, vivid natural palette, detailed eyes and hair, dynamic cinematic composition",
+	},
 	webtoon: {
 		label: "竖屏条漫",
 		ratio: "9:16",

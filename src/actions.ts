@@ -134,6 +134,7 @@ function startBackground(
 const STYLE_LABELS: Array<{ label: string; preset: StylePreset }> = [
 	{ label: "黑白漫画", preset: "manga-bw" },
 	{ label: "全彩国漫", preset: "manhua-color" },
+	{ label: "日漫", preset: "anime-color" },
 	{ label: "竖屏条漫", preset: "webtoon" },
 	{ label: "自定义", preset: "custom" },
 ];
@@ -839,6 +840,7 @@ export async function actionStyle(ctx: ActionCtx, app: AppLike, presetArg?: stri
 		const choice = await ctx.ui.select(`当前画风：${store.project.style.label}（${store.project.style.ratio}）`, [
 			"黑白漫画",
 			"全彩国漫",
+			"日漫",
 			"竖屏条漫",
 			"自定义",
 			"保持当前",
@@ -852,7 +854,7 @@ export async function actionStyle(ctx: ActionCtx, app: AppLike, presetArg?: stri
 		}
 		style = makeStyle(preset, customPrompt, store.project.style.ratio);
 	} else {
-		throw new Error("非交互模式需要指定画风：/manga style manga-bw|manhua-color|webtoon|custom");
+		throw new Error("非交互模式需要指定画风：/manga style manga-bw|manhua-color|anime-color|webtoon|custom");
 	}
 	const ok = !ctx.hasUI || (await ctx.ui.confirm("切换画风", "会重做角色立绘、全部提示词与画面。是否继续？"));
 	if (!ok) return "未修改画风。";

@@ -46,7 +46,7 @@ export type Phase = (typeof PHASES)[number];
 
 export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 
-export const STYLE_PRESETS = ["manga-bw", "manhua-color", "webtoon", "custom"] as const;
+export const STYLE_PRESETS = ["manga-bw", "manhua-color", "anime-color", "webtoon", "custom"] as const;
 export type StylePreset = (typeof STYLE_PRESETS)[number];
 
 export const ADAPTATION_LEVELS = ["strict", "balanced", "free"] as const;

@@ -76,6 +76,7 @@ Ark 内置模型列表：`doubao-seedream-5-5-261028`（默认）、`doubao-seed
 |---|---|---|
 | `manga-bw` | `3:4` | modern seinen manga, clean confident lineart, screentone shading, high contrast, cinematic composition |
 | `manhua-color` | `3:4` | Chinese manhua, full color, cel shading, crisp outlines, vibrant but controlled palette |
+| `anime-color` | `3:4` | Japanese anime style, full color, clean expressive ink lineart, cel shading with soft gradients, vivid natural palette, detailed eyes and hair, dynamic cinematic composition |
 | `webtoon` | `9:16` | Korean webtoon style, full color, soft gradients, vertical composition, generous negative space |
 | `custom` | 用户选 | 用户输入 + 系统追加 lockedTokens |
 

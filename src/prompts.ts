@@ -188,7 +188,7 @@ function schemaBible(): string {
   "tone": "string",
   "audience": "string",
   "art": {
-    "preset": "manga-bw | manhua-color | webtoon | custom",
+    "preset": "manga-bw | manhua-color | anime-color | webtoon | custom",
     "stylePrompt": "用户选择的画风锁定串，必须逐字包含 lettering 与禁止项",
     "letteringStyle": "clean black comic lettering, rounded white speech bubbles with thin black outlines",
     "palette": ["#rrggbb"],

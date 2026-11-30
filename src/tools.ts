@@ -103,7 +103,7 @@ export function registerMangaTool(pi: ExtensionAPI, app: MangaApp): void {
 			title: Type.Optional(Type.String({ description: "init 时的书名" })),
 			script_path: Type.Optional(Type.String({ description: "init 时的剧本文件或目录路径（目录会递归合并 .md/.txt）" })),
 			style: Type.Optional(
-				StringEnum(["manga-bw", "manhua-color", "webtoon", "custom"], { description: "画风预设" }),
+				StringEnum(["manga-bw", "manhua-color", "anime-color", "webtoon", "custom"], { description: "画风预设" }),
 			),
 			adaptation: Type.Optional(
 				StringEnum(["strict", "balanced", "free"], {
