@@ -119,9 +119,16 @@
     "failedImages": 0,
     "totalUsage": { "input": 81230, "output": 40120, "total": 121350, "cost": 0.97 }
   },
+  "regenQueue": [
+    { "key": "page-003/panel-02", "note": "更暗", "addedAt": "…" },
+    { "key": "page-005/panel-01", "final": true, "addedAt": "…" }
+  ],
   "lastError": null
 }
 ```
+
+`regenQueue` 是手动 `/manga regen` 的 FIFO 串行队列。同一 `key` 在队列中只保留一条；
+正在重画的条目也会留在队列里，直到成功/失败后才移除。
 
 阶段枚举：
 

@@ -23,7 +23,7 @@
 | `/manga revise <意见>` | 带意见重跑当前闸门的产出角色 |
 | `/manga status` | 阶段、页/格、闸门、当前绘制模型、当前任务、token、Web 地址 |
 | `/manga web start\|stop\|status\|restart --port <端口> [--host H] [--open]` | 开关/查看只读预览服务；默认 0.0.0.0、无 token；端口不会随机分配 |
-| `/manga regen <page> <panel> [--note "…"] [--final]` | 重生成单格 |
+| `/manga regen <page> <panel> [--note "…"] [--final]` | 加入串行重画队列（可一次追加多格；同一格不重复入队） |
 | `/manga style [preset]` | 查看/切换画风（会提示影响范围） |
 | `/manga cast [<id>] [--regen]` | 查看/重生成角色立绘（可只重生成一个） |
 | `/manga prompt <page> <panel>` | 打印最终提示词与参考图 |

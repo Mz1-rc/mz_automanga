@@ -139,7 +139,7 @@ init
 | `/manga revise <意见>` | 按意见重做当前闸门产物 |
 | `/manga pause` / `/manga resume` / `/manga abort` | 暂停 / 恢复 / 中止 |
 | `/manga web start\|stop\|status\|restart --port <端口> [--host H] [--open]` | 开关只读预览；端口不会随机分配 |
-| `/manga regen <page-001/panel-01> [--note "更暗"] [--final]` | 重画单格 |
+| `/manga regen [<page-001/panel-01> ...] [--note "更暗"] [--final]` | 加入串行重画队列；可连续追加多格，同一格在队列中时不会重复入队；不带参数时查看队列并继续处理 |
 | `/manga cast [--regen]` | 查看/重生成角色立绘 |
 | `/manga prompt <page-001/panel-01>` | 查看最终提示词 |
 | `/manga qa` | 重新结构审校 |
@@ -367,10 +367,10 @@ Ark 内置可选模型：`doubao-seedream-5-5-261028`（默认）、`doubao-seed
 ## 测试
 
 ```bash
-node --experimental-strip-types --test tests/*.test.ts   # 70 个用例
+node --experimental-strip-types --test tests/*.test.ts   # 79 个用例
 ```
 
-测试使用假角色运行器与本地 mock Agnes，零网络、零费用。覆盖：状态迁移/锁、工件白名单与 schema、剧本分析/lettering/空镜校验、角色参考图导入与 direct/restyle（含非 PNG 参考图保留）、分镜参考图缺失/非法路径校验、改编等级与提示词注入、黑白画风颜色锁与灰度兜底、Agnes/Ark 重试与流式下载上限、图片压缩到 <500 KB、AI 视觉审阅与每格最多 3 次重画、Web 只读方法白名单/默认 0.0.0.0/SSE/Range/中文路径/人设图/非 PNG 直出、ZIP/CBZ 导出、完整流水线与缓存跳过、实时 token 回传与剧本闸门通过、图像模块 provider/workspace 解耦、Ark payload/尺寸映射、模型选择与状态显示、错误分层。
+测试使用假角色运行器与本地 mock Agnes，零网络、零费用。覆盖：状态迁移/锁、工件白名单与 schema、剧本分析/lettering/空镜校验、角色参考图导入与 direct/restyle（含非 PNG 参考图保留）、分镜参考图缺失/非法路径校验、改编等级与提示词注入、黑白画风颜色锁与灰度兜底、Agnes/Ark 重试与流式下载上限、图片压缩到 <500 KB、AI 视觉审阅与每格最多 3 次重画、手动重画队列去重与串行处理、Web 只读方法白名单/默认 0.0.0.0/SSE/Range/中文路径/人设图/非 PNG 直出、ZIP/CBZ 导出、完整流水线与缓存跳过、实时 token 回传与剧本闸门通过、图像模块 provider/workspace 解耦、Ark payload/尺寸映射、模型选择与状态显示、错误分层。
 
 ## 文档
 

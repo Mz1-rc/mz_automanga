@@ -75,6 +75,8 @@ web / web_stop / web_status / regen_panel / prompt_panel / cast / qa / review
 style / provider / configure / set_auto / pause / resume / abort / doctor / open
 rollback / export / compress_images / list
 
+regen_panel 会加入串行重画队列；同一格在队列中时重复调用会被忽略。
+
 export 默认导出图片 ZIP；export_format="cbz" 可导出 CBZ。
 web 需要显式端口（--port），不会随机分配。`;
 
@@ -97,6 +99,7 @@ export function registerMangaTool(pi: ExtensionAPI, app: MangaApp): void {
 			"When manga_team reports a gate (script/cast/storyboard/final), ask the user to confirm before advancing.",
 			"Use auto_run (or set_auto plus run_all) only when the user explicitly asks for fully automatic operation.",
 			"When the user wants different art, use style before generating images; switching style invalidates cast, prompts and panels.",
+			"regen_panel enqueues a serial regeneration; calling it again for a panel already in the queue is a no-op.",
 		],
 		parameters: Type.Object({
 			action: StringEnum(ACTIONS),
@@ -113,7 +116,7 @@ export function registerMangaTool(pi: ExtensionAPI, app: MangaApp): void {
 			role: Type.Optional(Type.String({ description: "run_role / configure 的角色 id" })),
 			page: Type.Optional(Type.String({ description: "regen_panel / prompt_panel 的页，如 page-001" })),
 			panel: Type.Optional(Type.String({ description: "regen_panel / prompt_panel 的格，如 panel-02" })),
-			note: Type.Optional(Type.String({ description: "init 的初始备注；regen_panel 的额外方向" })),
+			note: Type.Optional(Type.String({ description: "init 的初始备注；regen_panel 排队时的额外方向" })),
 			reference_path: Type.Optional(Type.String({ description: "init 的角色参考图文件或目录" })),
 			reference_mode: Type.Optional(
 				StringEnum(["direct", "restyle"], { description: "角色参考图用法：direct=直接使用，restyle=跟随画风重绘" }),

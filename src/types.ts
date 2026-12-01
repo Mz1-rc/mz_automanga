@@ -321,6 +321,17 @@ export interface ProjectStats {
 	totalUsage: RunUsage;
 }
 
+/** One pending manual panel regeneration (`/manga regen`). */
+export interface RegenQueueEntry {
+	/** Normalized panel key, e.g. page-001/panel-02. */
+	key: string;
+	/** Optional English direction appended to the regeneration prompt. */
+	note?: string;
+	/** Draw at final size instead of draft size. */
+	final?: boolean;
+	addedAt: string;
+}
+
 export interface ProjectState {
 	schemaVersion: 1;
 	phase: Phase;
@@ -333,6 +344,8 @@ export interface ProjectState {
 	pendingQuestions?: ScriptIssue[];
 	/** Feedback captured at a gate, consumed by the next producing stage. */
 	pendingFeedback?: string | null;
+	/** Manual regen requests waiting to be drawn; FIFO, no duplicate keys. */
+	regenQueue?: RegenQueueEntry[];
 }
 
 /** ---- script analysis ---- */

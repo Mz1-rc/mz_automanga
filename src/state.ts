@@ -28,6 +28,7 @@ import type {
 	ProjectStats,
 	ProjectSource,
 	ProjectTitleSource,
+	RegenQueueEntry,
 	RoleId,
 	RunRecord,
 	SeriesRef,
@@ -78,6 +79,7 @@ export function initialState(): ProjectState {
 		lastError: null,
 		pendingQuestions: [],
 		pendingFeedback: null,
+		regenQueue: [],
 	};
 }
 
@@ -279,6 +281,40 @@ export class ProjectStore {
 			if (this.state.runs[i].role === role) return this.state.runs[i];
 		}
 		return undefined;
+	}
+
+	/**
+	 * FIFO queue of manual panel regenerations.
+	 * A panel may appear only once, so repeated commands do not schedule
+	 * duplicate image-generation calls.
+	 */
+	regenQueue(): RegenQueueEntry[] {
+		this.state.regenQueue ??= [];
+		return this.state.regenQueue;
+	}
+
+	enqueueRegen(entry: { key: string; note?: string; final?: boolean }): { added: boolean; position: number } {
+		const queue = this.regenQueue();
+		const existing = queue.findIndex((item) => item.key === entry.key);
+		if (existing >= 0) return { added: false, position: existing + 1 };
+		queue.push({
+			key: entry.key,
+			note: entry.note,
+			final: entry.final || undefined,
+			addedAt: nowIso(),
+		});
+		this.saveState();
+		return { added: true, position: queue.length };
+	}
+
+	/** Remove a finished/failed entry, returning true when it was present. */
+	removeRegen(key: string): boolean {
+		const queue = this.regenQueue();
+		const index = queue.findIndex((item) => item.key === key);
+		if (index < 0) return false;
+		queue.splice(index, 1);
+		this.saveState();
+		return true;
 	}
 
 	gate(gate: GateId): GateRecord {

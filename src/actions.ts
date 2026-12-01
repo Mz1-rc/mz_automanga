@@ -3,7 +3,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { composeStylePrompt, makeStyle, STYLE_PRESETS, type MangaConfig } from "./config.ts";
 import { createProviderFromConfig } from "./imagegen-adapter.ts";
 import { resolveProviderKey, maskKey, saveProviderKey } from "./keys.ts";
-import { imageProviders } from "./imagegen/index.ts";
+import { ImageGenError, imageProviders } from "./imagegen/index.ts";
 import { ensureDir, listDirs, resolveWithin, writeAtomic, writeJsonAtomic } from "./paths.ts";
 import { MangaPipeline, gateIdForPhase, isRole, roleForPhase, roleLabel, pipelineSummary, type PipelineUi } from "./pipeline.ts";
 import type { ImageArchiveFormat } from "./export.ts";
@@ -49,6 +49,8 @@ interface AppLike {
 	busyMessage(): string;
 	startJob(label: string, runner: (controller: AbortController) => Promise<void>): unknown;
 	abortCurrent(): boolean;
+	/** Invoked after a background job ends normally; used to drain the regen queue. */
+	onJobFinished?: () => void;
 }
 
 let webHandle: WebServerHandle | undefined;
@@ -501,6 +503,11 @@ export function actionStatus(ctx: ActionCtx, app: AppLike): string {
 		if (store.state.pendingQuestions?.length) {
 			lines.push(`待确认问题：${store.state.pendingQuestions.length}（运行 /manga next）`);
 		}
+		const regenQueue = store.regenQueue();
+		if (regenQueue.length > 0) {
+			const shown = regenQueue.slice(0, 5).map((entry) => entry.key).join("、");
+			lines.push(`重画队列：${regenQueue.length} 格（${shown}${regenQueue.length > 5 ? "…" : ""}）`);
+		}
 		if (store.state.lastError?.message) lines.push(`上次错误：${store.state.lastError.message}`);
 		return lines.join("\n");
 	} catch (error) {
@@ -685,9 +692,148 @@ export function normalizePanelKey(input: string): string {
 	return `page-${String(page).padStart(3, "0")}/panel-${String(panel).padStart(2, "0")}`;
 }
 
+interface RegenQueueRuntime {
+	ctx: ActionCtx;
+	/** A queue worker is currently the active background job. */
+	draining: boolean;
+	/** Set after an abort/auth failure so an automatic restart does not loop. */
+	suppressAutoDrain: boolean;
+}
+
+const regenQueueRuntimes = new WeakMap<AppLike, RegenQueueRuntime>();
+
+function ensureRegenQueueRuntime(ctx: ActionCtx, app: AppLike): RegenQueueRuntime {
+	let runtime = regenQueueRuntimes.get(app);
+	if (!runtime) {
+		runtime = { ctx, draining: false, suppressAutoDrain: false };
+		regenQueueRuntimes.set(app, runtime);
+		app.onJobFinished = () => {
+			if (runtime?.suppressAutoDrain) return;
+			try {
+				startRegenQueue(runtime!.ctx, app);
+			} catch {
+				// Queue startup is best-effort; the original job result is more important.
+			}
+		};
+	}
+	runtime.ctx = ctx;
+	return runtime;
+}
+
+/**
+ * Start draining the active project's regen queue when the app is idle.
+ * Entries stay in the queue while their image is being drawn so a second
+ * `/manga regen` for the same panel is rejected instead of queued twice.
+ */
+function startRegenQueue(ctx: ActionCtx, app: AppLike): boolean {
+	const runtime = ensureRegenQueueRuntime(ctx, app);
+	if (runtime.draining || runtime.suppressAutoDrain || app.isBusy()) return false;
+	let store: ProjectStore;
+	let config: MangaConfig;
+	try {
+		({ store, config } = app.ensure(ctx.cwd));
+	} catch {
+		return false;
+	}
+	if (store.regenQueue().length === 0) return false;
+
+	runtime.draining = true;
+	try {
+		app.startJob("重画队列", async (controller) => {
+			let currentStore: ProjectStore | undefined;
+			let pipeline: MangaPipeline | undefined;
+			let fatal = false;
+			try {
+				const ensured = app.ensure(ctx.cwd);
+				currentStore = ensured.store;
+				pipeline = makePipeline(ctx, app, currentStore, ensured.config, controller.signal);
+				for (;;) {
+					if (controller.signal.aborted) {
+						fatal = true;
+						break;
+					}
+					const entry = currentStore.regenQueue()[0];
+					if (!entry) break;
+					try {
+						await pipeline.regenerate(entry.key, entry.note, entry.final);
+					} catch (error) {
+						const message = error instanceof Error ? error.message : String(error);
+						if (controller.signal.aborted || (error instanceof ImageGenError && error.code === "auth")) {
+							fatal = true;
+						}
+						notify(ctx as never, `重画 ${entry.key} 失败：${message}`, "warning");
+					} finally {
+						currentStore.removeRegen(entry.key);
+					}
+					if (fatal) break;
+				}
+			} catch (error) {
+				fatal = true;
+				if (!controller.signal.aborted) {
+					notify(ctx as never, `重画队列中断：${error instanceof Error ? error.message : String(error)}`, "error");
+				}
+				throw error;
+			} finally {
+				runtime.draining = false;
+				if (fatal) runtime.suppressAutoDrain = true;
+				pipeline?.finishStatus();
+				if (currentStore) refreshStatus(ctx, app, currentStore);
+			}
+		});
+	} catch (error) {
+		runtime.draining = false;
+		throw error;
+	}
+	return true;
+}
+
 export function actionRegen(ctx: ActionCtx, app: AppLike, keyInput: string, note?: string, final = false): string {
 	const key = normalizePanelKey(keyInput);
-	return startBackground(ctx, app, `重画 ${key}`, (pipeline) => pipeline.regenerate(key, note, final));
+	const runtime = ensureRegenQueueRuntime(ctx, app);
+	const { store } = app.ensure(ctx.cwd);
+	const result = store.enqueueRegen({ key, note, final });
+	if (!result.added) {
+		// Repeating the command for a queued panel is a no-op, but it can also
+		// resume the queue after a restart or an earlier aborted job.
+		runtime.suppressAutoDrain = false;
+		if (!app.isBusy()) startRegenQueue(ctx, app);
+		return `已在重画队列中：${key}（第 ${result.position}/${store.regenQueue().length} 位），未重复添加。`;
+	}
+	// An explicit command is also how the user resumes after an abort/auth error.
+	runtime.suppressAutoDrain = false;
+	const position = `${result.position}/${store.regenQueue().length}`;
+	if (app.isBusy()) {
+		return [
+			`✅ 已加入重画队列：${key}（第 ${position} 位）。`,
+			app.busyMessage(),
+			"当前任务结束后会自动按顺序继续重画。",
+		].join("\n");
+	}
+	return startRegenQueue(ctx, app)
+		? `⏳ 已加入重画队列并开始处理：${key}（第 ${position} 位）。`
+		: `✅ 已加入重画队列：${key}（第 ${position} 位）。`;
+}
+
+/** Show the pending regen queue and resume draining when the app is idle. */
+export function actionRegenQueue(ctx: ActionCtx, app: AppLike): string {
+	const runtime = ensureRegenQueueRuntime(ctx, app);
+	const { store } = app.ensure(ctx.cwd);
+	const queue = store.regenQueue();
+	if (queue.length === 0) {
+		return "重画队列为空。用法：/manga regen <page-001/panel-01> [<page-001/panel-02> …] [--note \"更暗\"] [--final]";
+	}
+	runtime.suppressAutoDrain = false;
+	const started = app.isBusy() ? false : startRegenQueue(ctx, app);
+	const lines = [
+		`重画队列（${queue.length}）：`,
+		...queue.map((entry, index) => {
+			const extras = [entry.final ? "final" : "", entry.note?.trim() ?? ""].filter(Boolean).join(" · ");
+			return `${index + 1}. ${entry.key}${extras ? ` · ${extras}` : ""}`;
+		}),
+	];
+	if (app.isBusy() && !started) lines.push(app.busyMessage(), "当前任务结束后会自动继续。");
+	else if (started) lines.push("⏳ 已开始按顺序重画。");
+	return lines.join("\n");
 }
 
 export function actionCast(ctx: ActionCtx, app: AppLike, options: { regen?: boolean; id?: string } = {}): string {

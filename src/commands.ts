@@ -21,6 +21,7 @@ import {
 	actionProvider,
 	actionQa,
 	actionRegen,
+	actionRegenQueue,
 	actionReview,
 	actionResume,
 	actionRevise,
@@ -105,7 +106,8 @@ const HELP = `mz_automanga · 多 Agent 漫画流水线
   /manga approve [意见]    通过当前闸门
   /manga revise <意见>     按意见重做当前闸门产物
   /manga web [start|stop|status|restart] --port <端口> [--host H] [--open]
-  /manga regen <page-001/panel-01> [--note "更暗"] [--final]
+  /manga regen [<page-001/panel-01> ...] [--note "更暗"] [--final]
+                     加入重画队列；不带参数时查看队列并继续处理
   /manga cast [--regen]    查看/重生成角色立绘
   /manga prompt <page-001/panel-01>
   /manga qa                重新结构审校
@@ -223,10 +225,18 @@ export async function handleMangaCommand(
 				);
 				return;
 			}
-			case "regen":
-				if (!rest) throw new Error("用法：/manga regen <page-001/panel-01> [--note ...]");
-				ctx.ui.notify(actionRegen(ctx, app, rest.split(/\s+/)[0], str(flags, "note"), bool(flags, "final")), "info");
+			case "regen": {
+				if (!rest) {
+					ctx.ui.notify(actionRegenQueue(ctx, app), "info");
+					return;
+				}
+				const keys = rest.split(/[\s,，]+/).filter(Boolean);
+				ctx.ui.notify(
+					keys.map((key) => actionRegen(ctx, app, key, str(flags, "note"), bool(flags, "final"))).join("\n"),
+					"info",
+				);
 				return;
+			}
 			case "cast":
 				ctx.ui.notify(actionCast(ctx, app, { regen: bool(flags, "regen"), id: rest || undefined }), "info");
 				return;

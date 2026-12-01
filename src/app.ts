@@ -19,6 +19,9 @@ export class MangaApp {
 	lastJob?: BackgroundJob;
 	currentAbort?: AbortController;
 
+	/** Called after a background job finishes normally (not after an abort). */
+	onJobFinished?: () => void;
+
 	constructor(agentDir: string) {
 		this.agentDir = agentDir;
 	}
@@ -97,6 +100,13 @@ export class MangaApp {
 				job.status = { ...job.status, done: true, endedAt: job.endedAt, error: job.error };
 				if (this.currentJob === job) this.currentJob = undefined;
 				if (this.currentAbort === controller) this.currentAbort = undefined;
+				if (!controller.signal.aborted) {
+					try {
+						this.onJobFinished?.();
+					} catch {
+						// A queue restart must never break the background job lifecycle.
+					}
+				}
 			}
 		})();
 		return job;

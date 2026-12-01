@@ -162,6 +162,10 @@ export function updateStatus(
 	if (state.pendingQuestions?.length && !["done", "paused"].includes(state.phase)) {
 		lines.push(`待确认：${state.pendingQuestions.length} 个剧本问题（/manga next）`);
 	}
+	if (state.regenQueue?.length) {
+		const shown = state.regenQueue.slice(0, 3).map((entry) => entry.key).join("、");
+		lines.push(`重画队列：${state.regenQueue.length} 格（${shown}${state.regenQueue.length > 3 ? "…" : ""}）`);
+	}
 	if (state.lastError?.message) lines.push(`⚠ ${shortText(state.lastError.message, 100)}`);
 	ctx.ui.setWidget(WIDGET_KEY, lines);
 }

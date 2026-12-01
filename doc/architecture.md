@@ -184,7 +184,7 @@ garbled characters, misspelled characters, extra text, watermark, signature, blu
 ```
 
 - 校验：`prompt` 必须包含每个 `dialogue[].text` 的原文与 `bubble` 位置；缺失则判失败并要求补全。
-- 质量控制：默认 1K 草稿；文字糊掉或错字时用 `/manga regen <page> <panel>` 重画单格。视觉 QA 为 v0.2 预留，v0.1 只做结构 QA。
+- 质量控制：默认 1K 草稿；文字糊掉或错字时用 `/manga regen <page> <panel>` 加入串行重画队列（同一格不会重复入队，队列在处理当前任务时也可继续追加）。视觉 QA 为 v0.2 预留，v0.1 只做结构 QA。
 - Web 不再叠加任何文字，只显示这些 PNG。
 
 ### 2.6 决策六：角色一致性三件套
