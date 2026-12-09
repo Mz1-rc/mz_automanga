@@ -22,7 +22,13 @@ export * from "./config.ts";
 export * from "./references.ts";
 export * from "./stages.ts";
 export * from "./provider.ts";
-export { AgnesClient, AgnesError, createAgnesProvider } from "./providers/agnes.ts";
+export { AgnesClient, AgnesError, createAgnesProvider, createAgnesCnProvider } from "./providers/agnes.ts";
+export {
+	AGNES_CN_DEFAULTS,
+	AGNES_CN_MODELS,
+	DEFAULT_AGNES_CN_MODEL,
+	DEFAULT_AGNES_MODEL,
+} from "./providers/agnes.ts";
 export { ArkClient, ARK_MODELS, createArkProvider, DEFAULT_ARK_MODEL } from "./providers/ark.ts";
 export type {
 	AgnesClientOptions,

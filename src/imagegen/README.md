@@ -20,7 +20,7 @@ src/imagegen/
 ├── stages.ts                 # 角色立绘、逐格出图、单格重画
 ├── provider.ts               # ImageProviderRegistry + create/register 辅助函数
 ├── providers/
-│   ├── agnes.ts              # Agnes Image 2.5 Flash 实现（免费）
+│   ├── agnes.ts              # Agnes Image 2.5 Flash 实现（国际站 `agnes` + 国内站 `agnes-cn`，免费）
 │   ├── ark.ts                # 火山方舟 Seedream 实现（付费）
 │   └── shared.ts             # 参考图/data URI、negative 合并等公共工具
 └── README.md
@@ -142,11 +142,13 @@ import {
   type ImageProvider,
 } from "./imagegen/index.ts";
 
-// 内置：agnes（免费，默认）、ark（付费 Seedream）
-imageProviders.list();                 // ["agnes", "ark"]
+// 内置：agnes（国际站，免费，默认）、agnes-cn（国内站，免费，独立 Key）、ark（付费 Seedream）
+imageProviders.list();                 // ["agnes", "agnes-cn", "ark"]
+imageProviders.defaultModel("agnes-cn"); // "agnes-image-2.5-flash"
 imageProviders.defaultModel("ark");    // "doubao-seedream-5-5-261028"
 imageProviders.models("ark");          // [{ id, label, note }, …] 供 /manga provider 交互选择
 createImageProvider("agnes", { model: "agnes-image-2.5-flash", apiKey });
+createImageProvider("agnes-cn", { model: "agnes-image-2.5-flash", apiKey: cnApiKey });
 
 // 运行时注册新模型（第三个参数为默认模型，第四个参数为可选模型列表）
 registerImageProvider("my-model", (config) => new MyProvider(config), "my-model-v1", [
@@ -230,7 +232,22 @@ imageProviders.register("my-model", createMyProvider, "my-model-v1", [
 
 Agnes 兼容旧配置：未写 `image.provider` 时默认 `agnes`；`image.providerOptions.baseUrl`
 未设置时回退到 `providers.<id>.baseUrl`，Agnes 再回退到顶层 `agnes.baseUrl`。
+国内专用 `agnes-cn` 默认指向 `https://api.agnes-ai.cn/v1`，与 `agnes` 使用不同环境变量
+（`AGNES_CN_API_KEY` vs `AGNES_API_KEY`），Key 不会互相复用。
 Key 由 `src/keys.ts` 解析（`providers.<id>.apiKeyEnv` / `providers.<id>.apiKey`，或 0600 配置文件）。
+
+```json
+{
+  "providers": {
+    "agnes-cn": {
+      "baseUrl": "https://api.agnes-ai.cn/v1",
+      "model": "agnes-image-2.5-flash",
+      "apiKeyEnv": "AGNES_CN_API_KEY"
+    }
+  },
+  "image": { "provider": "agnes-cn", "model": "agnes-image-2.5-flash" }
+}
+```
 
 内置 Ark（付费）示例：
 

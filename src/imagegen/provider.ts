@@ -1,6 +1,12 @@
 import type { ImageModelOption, ImageProvider, ImageProviderConfig, ImageProviderFactory } from "./types.ts";
 import { ImageGenError } from "./errors.ts";
-import { createAgnesProvider } from "./providers/agnes.ts";
+import {
+	AGNES_CN_MODELS,
+	createAgnesCnProvider,
+	createAgnesProvider,
+	DEFAULT_AGNES_CN_MODEL,
+	DEFAULT_AGNES_MODEL,
+} from "./providers/agnes.ts";
 import { ARK_MODELS, createArkProvider, DEFAULT_ARK_MODEL } from "./providers/ark.ts";
 
 /**
@@ -59,7 +65,8 @@ export class ImageProviderRegistry {
 export const imageProviders = new ImageProviderRegistry();
 
 // Built-in providers. Keep additions here (or register at runtime).
-imageProviders.register("agnes", createAgnesProvider, "agnes-image-2.5-flash");
+imageProviders.register("agnes", createAgnesProvider, DEFAULT_AGNES_MODEL);
+imageProviders.register("agnes-cn", createAgnesCnProvider, DEFAULT_AGNES_CN_MODEL, AGNES_CN_MODELS);
 imageProviders.register("ark", createArkProvider, DEFAULT_ARK_MODEL, ARK_MODELS);
 
 /** Convenience wrapper around the global registry. */

@@ -1155,6 +1155,7 @@ export async function actionProvider(ctx: ActionCtx, app: AppLike, providerArg?:
 function providerChoiceLabels(ids: string[], current: string): string[] {
 	const details: Record<string, { label: string; fee: string }> = {
 		agnes: { label: "Agnes Image 2.5 Flash", fee: "免费" },
+		"agnes-cn": { label: "Agnes Image 2.5 Flash 国内专用版", fee: "免费" },
 		ark: { label: "火山方舟 Seedream", fee: "付费" },
 	};
 	return ids.map((id) => {

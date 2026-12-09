@@ -114,11 +114,11 @@ const HELP = `mz_automanga · 多 Agent 漫画流水线
   /manga review            AI 视觉审阅已生成画面（问题格自动重画，最多 3 次）
   /manga style [preset]    查看/切换画风（会提示影响范围）
   /manga models [role] [provider/id]
-  /manga provider [id] [--model <model>]  切换提供方；无 id 时交互选择，ark 会列出可选模型
+  /manga provider [id] [--model <model>]  切换提供方；无 id 时交互选择（agnes / agnes-cn / ark）
   /manga config            查看有效配置
   /manga auto on|off       全自动模式（跳过闸门）
   /manga pause|resume|abort
-  /manga key [--provider <id>] [--test] [--key <key>]
+  /manga key [--provider <id>] [--test] [--key <key>]  设置/测试指定提供方的 Key
   /manga doctor
   /manga open [slug]
   /manga rollback [runId]

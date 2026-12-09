@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AgnesClient, AgnesError } from "../src/imagegen/index.ts";
+import { AgnesClient, AgnesError, createAgnesCnProvider } from "../src/imagegen/index.ts";
 import { readImageSize } from "../src/util/png.ts";
 import { downloadToFile } from "../src/util/stream.ts";
 import { tinyPng } from "./helpers.ts";
@@ -166,6 +166,31 @@ test("429 is retryable", async () => {
 			client(mock.url, { retries: 0 }).generate({ prompt: "x", size: "1K", outPath: join(tmpdir(), "x.png") }),
 			(error: unknown) => error instanceof AgnesError && error.code === "retryable",
 		);
+	} finally {
+		await mock.close();
+	}
+});
+
+test("agnes-cn keeps its own provider id and uses the given endpoint", async () => {
+	const mock = await startMock();
+	const dir = mkdtempSync(join(tmpdir(), "agnes-cn-"));
+	const out = join(dir, "p.png");
+	try {
+		const provider = createAgnesCnProvider({
+			id: "agnes-cn",
+			model: "agnes-image-2.5-flash",
+			apiKey: "cn-key",
+			baseUrl: mock.url,
+			timeoutMs: 5000,
+			retries: 0,
+			maxDownloadBytes: 8 * 1024 * 1024,
+			streamChunkBytes: 16 * 1024,
+		});
+		assert.equal(provider.id, "agnes-cn");
+		const result = await provider.generate({ prompt: "国内测试", size: "1K", ratio: "3:4", outPath: out });
+		assert.equal(result.width, 8);
+		assert.equal(mock.requests[0].model, "agnes-image-2.5-flash");
+		assert.equal(mock.requests[0].size, "1K");
 	} finally {
 		await mock.close();
 	}

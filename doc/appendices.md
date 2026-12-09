@@ -98,6 +98,10 @@ prompt 开头用英文逐条说明每张参考图的作用；refs 顺序与说�
 
 ## 附录 B：Agnes 请求示例
 
+国际站 endpoint：`https://apihub.agnes-ai.com/v1/images/generations`；
+国内站 endpoint：`https://api.agnes-ai.cn/v1/images/generations`（provider `agnes-cn`）。
+两站请求体一致，API Key 分开配置。
+
 角色立绘（文生图）：
 
 ```json

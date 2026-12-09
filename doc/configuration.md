@@ -25,6 +25,7 @@
   },
   "providers": {
     "agnes": { "baseUrl": "https://apihub.agnes-ai.com/v1", "model": "agnes-image-2.5-flash", "apiKeyEnv": "AGNES_API_KEY" },
+    "agnes-cn": { "baseUrl": "https://api.agnes-ai.cn/v1", "model": "agnes-image-2.5-flash", "apiKeyEnv": "AGNES_CN_API_KEY" },
     "ark": { "baseUrl": "https://ark.cn-beijing.volces.com/api/v3", "model": "doubao-seedream-5-5-261028", "apiKeyEnv": "ARK_API_KEY" }
   },
   "image": { "provider": "agnes", "providerOptions": {}, "draftSize": "1K", "finalSize": "2K", "maxRefs": 4, "usePreviousPanel": true, "keepVersions": 3 },
@@ -46,15 +47,19 @@
 
 按当前 `image.provider` 解析：
 
-1. 环境变量 `AGNES_API_KEY`（agnes，默认）或 `ARK_API_KEY`（ark）（推荐，不落盘）。
+1. 环境变量 `AGNES_API_KEY`（agnes，默认）、`AGNES_CN_API_KEY`（agnes-cn，国内站）或 `ARK_API_KEY`（ark）（推荐，不落盘）。
 2. 全局配置 `providers.<id>.apiKey`（文件权限必须 0600，否则警告并拒绝读取）；agnes 兼容旧的 `agnes.apiKey`。
 3. `/manga key [--provider <id>]` → `ctx.ui.input`（提示会回显）→ 保存并 `chmod 600`。
 4. 无 Key 且无 UI → 报错并给出设置说明。
+
+国内外 Agnes 是两个独立提供方：`agnes`（`AGNES_API_KEY`）与 `agnes-cn`（`AGNES_CN_API_KEY`），Key 分开保存，互不复用。
 
 切换模型提供方：
 
 ```text
 /manga provider            # 交互选择提供方（无 UI 时只显示当前与可用提供方）
+/manga provider agnes-cn   # 国内专用线路；使用独立的 AGNES_CN_API_KEY
+/manga key --provider agnes-cn --test
 /manga provider ark        # 付费 Seedream；交互选择模型（无 UI 时用默认模型）
 /manga provider ark --model doubao-seedream-5-0-lite-260128
 /manga key --provider ark --test
@@ -108,7 +113,7 @@ no watermark, no signature, no text other than the specified lettering
 | 工作区 | `<cwd>/.automanga/` |
 | 长剧本 | `source.splitThresholdChars` 以上自动切分；`maxUnitChars` 控制单元上限；`chaptered` 按文件/标题，`chunked` 按段落/长度 |
 | 模型 | 跟随宿主当前模型；可用 `/manga models` 逐角色覆盖 |
-| 出图 | 默认 `agnes`（免费）；可切 `ark`（付费 Seedream，可交互选模型）；1K 草稿，`--final` 为 2K；串行；URL 输出 + 流式下载 |
+| 出图 | 默认 `agnes`（国际站，免费）；可切 `agnes-cn`（国内站，免费，独立 Key）或 `ark`（付费 Seedream，可交互选模型）；1K 草稿，`--final` 为 2K；串行；URL 输出 + 流式下载 |
 | 视觉 QA | v0.2 预留；v0.1 只做结构 QA（代码，零 token） |
 | Web | 只读，只显示图片；默认 `0.0.0.0`；无 token/鉴权；网格 + 人设 + 单页阅读；PNG 预览图 <500,000 字节（JPEG/WebP 原图直出）；`start/stop/status/restart`；端口必须手动指定，不随机 |
 | 最终打包 | 默认 `exports/<slug>.zip`（仅图片普通 ZIP）；`--cbz` 导出 `.cbz` |

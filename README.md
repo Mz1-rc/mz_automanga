@@ -57,7 +57,7 @@ cp -R /root/mz_automanga/extensions /root/mz_automanga/src /root/mz_automanga/pr
 
 必需文件只有：`extensions/mz-automanga.ts`、`src/**`、`prompts/**`。不需要复制 `tests/`、`doc/`、`README.md`、`.git`、`node_modules`（宿主提供 peer 依赖）。
 
-项目本地扩展需要项目信任：首次在 TUI 中确认，或用 `pi -a`。Agnes Key 不随插件复制，仍需 `AGNES_API_KEY` 或 `/manga key` 设置。
+项目本地扩展需要项目信任：首次在 TUI 中确认，或用 `pi -a`。Agnes Key 不随插件复制，仍需 `AGNES_API_KEY`（国际站）或 `AGNES_CN_API_KEY`（国内站），也可用 `/manga key` 设置。
 
 ## 快速开始
 
@@ -146,7 +146,7 @@ init
 | `/manga review` | AI 视觉审阅已生成画面：检查文字清晰/错字/气泡/角色/画风；有 blocker/major 问题的格子自动重画，每格最多 3 次；简短报告写入 `qa/review-report.md`（不在对话中展开） |
 | `/manga style [preset]` | 查看/切换画风（会重做立绘、提示词、画面） |
 | `/manga models [role] [provider/id]` | 逐角色设置模型 |
-| `/manga provider [id] [--model <model>]` | 切换绘制模型提供方：`agnes`（免费，默认）或 `ark`（火山方舟 Seedream，付费）；无 id 时交互选择提供方，切到 `ark` 时再交互选择模型 |
+| `/manga provider [id] [--model <model>]` | 切换绘制模型提供方：`agnes`（国际站，免费，默认）、`agnes-cn`（国内专用，免费，使用独立 Key）或 `ark`（火山方舟 Seedream，付费）；无 id 时交互选择提供方 |
 | `/manga config` | 查看有效配置（Key 已脱敏） |
 | `/manga auto on\|off` | 全自动模式（跳过闸门） |
 | `/manga key [--provider <id>] [--test] [--key <key>]` | 设置/测试当前或指定图像模型的 Key |
@@ -276,9 +276,12 @@ source/character-refs/manifest.json
 
 按当前图像提供方解析：
 
-1. 环境变量：`AGNES_API_KEY`（agnes，默认）或 `ARK_API_KEY`（ark）
+1. 环境变量：`AGNES_API_KEY`（agnes，默认）、`AGNES_CN_API_KEY`（agnes-cn，国内站）或 `ARK_API_KEY`（ark）
 2. `~/.pi/agent/mz-automanga.json` 的 `providers.<id>.apiKey`（文件必须 0600；agnes 兼容旧的 `agnes.apiKey`）
 3. `/manga key [--provider <id>]` 交互输入（会提示回显风险）
+
+国内外 Agnes 是两个独立提供方，Key 分开保存、互不复用：国际站 `agnes` 使用 `AGNES_API_KEY`，
+国内站 `agnes-cn` 使用 `AGNES_CN_API_KEY`。
 
 Key 不会写入项目目录、不会进入角色提示词、日志中会脱敏。
 
@@ -312,6 +315,9 @@ Key 不会写入项目目录、不会进入角色提示词、日志中会脱敏�
   "workspace": ".automanga",
   "style": "manga-bw",
   "agnes": { "apiKeyEnv": "AGNES_API_KEY", "timeoutMs": 240000 },
+  "providers": {
+    "agnes-cn": { "baseUrl": "https://api.agnes-ai.cn/v1", "apiKeyEnv": "AGNES_CN_API_KEY" }
+  },
   "image": { "draftSize": "1K", "finalSize": "2K", "maxRefs": 4 },
   "agents": { "thinkingLevel": "medium", "maxAttempts": 2 },
   "gates": { "script": "auto", "cast": "always", "storyboard": "always", "final": "always" },
@@ -330,18 +336,21 @@ Key 不会写入项目目录、不会进入角色提示词、日志中会脱敏�
 - `ImageProvider`：单个图像模型的 `generate()` / `test()`；
 - `ImageGenWorkspace`：存储与后处理端口（页面读写、版本、sourceUrl、灰度、Web 预览）。
 
-内置两个提供方：
+内置三个提供方：
 
 | provider | 模型 | 费用 | 默认模型 |
 |---|---|---|---|
-| `agnes` | Agnes Image 2.5 Flash | 免费 | `agnes-image-2.5-flash` |
+| `agnes` | Agnes Image 2.5 Flash（国际站） | 免费 | `agnes-image-2.5-flash` |
+| `agnes-cn` | Agnes Image 2.5 Flash（国内站，`api.agnes-ai.cn`） | 免费 | `agnes-image-2.5-flash` |
 | `ark` | 火山方舟 Seedream | 付费 | `doubao-seedream-5-5-261028` |
 
 切换当前项目：
 
 ```text
-/manga provider            # 交互选择提供方（无 UI 时只显示当前与可用提供方）
-/manga provider ark        # 交互选择 Seedream 模型（无 UI 时用默认模型）
+/manga provider                # 交互选择提供方（无 UI 时只显示当前与可用提供方）
+/manga provider agnes-cn       # 国内专用线路，使用独立的 AGNES_CN_API_KEY
+/manga key --provider agnes-cn --test
+/manga provider ark            # 交互选择 Seedream 模型（无 UI 时用默认模型）
 /manga provider ark --model doubao-seedream-5-0-lite-260128
 /manga key --provider ark --test
 ```
@@ -367,10 +376,10 @@ Ark 内置可选模型：`doubao-seedream-5-5-261028`（默认）、`doubao-seed
 ## 测试
 
 ```bash
-node --experimental-strip-types --test tests/*.test.ts   # 79 个用例
+node --experimental-strip-types --test tests/*.test.ts   # 83 个用例
 ```
 
-测试使用假角色运行器与本地 mock Agnes，零网络、零费用。覆盖：状态迁移/锁、工件白名单与 schema、剧本分析/lettering/空镜校验、角色参考图导入与 direct/restyle（含非 PNG 参考图保留）、分镜参考图缺失/非法路径校验、改编等级与提示词注入、黑白画风颜色锁与灰度兜底、Agnes/Ark 重试与流式下载上限、图片压缩到 <500 KB、AI 视觉审阅与每格最多 3 次重画、手动重画队列去重与串行处理、Web 只读方法白名单/默认 0.0.0.0/SSE/Range/中文路径/人设图/非 PNG 直出、ZIP/CBZ 导出、完整流水线与缓存跳过、实时 token 回传与剧本闸门通过、图像模块 provider/workspace 解耦、Ark payload/尺寸映射、模型选择与状态显示、错误分层。
+测试使用假角色运行器与本地 mock Agnes，零网络、零费用。覆盖：状态迁移/锁、工件白名单与 schema、剧本分析/lettering/空镜校验、角色参考图导入与 direct/restyle（含非 PNG 参考图保留）、分镜参考图缺失/非法路径校验、改编等级与提示词注入、黑白画风颜色锁与灰度兜底、Agnes/Agnes-CN/Ark 重试与流式下载上限、国内外 Agnes Key 分离、图片压缩到 <500 KB、AI 视觉审阅与每格最多 3 次重画、手动重画队列去重与串行处理、Web 只读方法白名单/默认 0.0.0.0/SSE/Range/中文路径/人设图/非 PNG 直出、ZIP/CBZ 导出、完整流水线与缓存跳过、实时 token 回传与剧本闸门通过、图像模块 provider/workspace 解耦、Ark payload/尺寸映射、模型选择与状态显示、错误分层。
 
 ## 文档
 

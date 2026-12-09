@@ -338,7 +338,7 @@ mz_automanga/
 │   │   ├── stages.ts            # 角色立绘 + 逐格出图 + 单格重画
 │   │   ├── provider.ts          # ImageProviderRegistry + 默认模型/可选模型
 │   │   ├── providers/
-│   │   │   ├── agnes.ts         # Agnes（免费，默认）
+│   │   │   ├── agnes.ts         # Agnes Image 2.5 Flash（国际站 `agnes` + 国内站 `agnes-cn`，免费）
 │   │   │   ├── ark.ts           # 火山方舟 Seedream（付费）
 │   │   │   └── shared.ts        # 参考图/data URI 等公共工具
 │   │   └── README.md            # 接口与接入新模型说明

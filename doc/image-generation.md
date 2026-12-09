@@ -12,7 +12,7 @@
 
 | 项 | 值 |
 |---|---|
-| Endpoint | `POST https://apihub.agnes-ai.com/v1/images/generations` |
+| Endpoint | 国际站 `POST https://apihub.agnes-ai.com/v1/images/generations`；国内站 `POST https://api.agnes-ai.cn/v1/images/generations` |
 | 认证 | `Authorization: Bearer <API_KEY>` |
 | 模型 | `agnes-image-2.5-flash` |
 | 必填 | `model`, `prompt`, `size` |
@@ -103,9 +103,10 @@
 | `ImageProvider` | `src/imagegen/types.ts` | 单个模型的 `generate()` / `test()` / `dispose()`；新模型实现此接口 |
 | `ImageGenWorkspace` | `src/imagegen/types.ts` | 存储与后处理端口（读写 page、版本、sourceUrl、灰度、Web 预览） |
 
-- 模型注册：`imageProviders.register(id, factory, defaultModel?, models?)`；内置 `agnes`（免费）与 `ark`（付费 Seedream），切换 `image.provider` 即可换模型。
+- 模型注册：`imageProviders.register(id, factory, defaultModel?, models?)`；内置 `agnes`（国际站，免费）、`agnes-cn`（国内站，免费，独立 Key）与 `ark`（付费 Seedream），切换 `image.provider` 即可换模型。
 - 模型列表：`imageProviders.models("ark")` 返回交互选择用的模型元数据；`/manga provider ark` 会展示，`/manga status` 显示当前绘制模型。
 - 配置：`image.provider` + `image.providerOptions`；各 provider 的 `baseUrl` / `apiKeyEnv` 在全局 `providers` 块；Agnes 仍兼容顶层 `agnes.baseUrl`。
+- 国内专用线路：`agnes-cn` 默认 `https://api.agnes-ai.cn/v1`，Key 环境变量为 `AGNES_CN_API_KEY`，不与 `agnes` 的 `AGNES_API_KEY` 共用。
 - 阶段函数：`generateCharacterImages()`、`generatePanelImages()`、`regeneratePanel()`，只依赖 provider 与 workspace。
 - 宿主适配：`src/imagegen-adapter.ts` 的 `createProjectImageWorkspace(store)` 与 `createProviderFromConfig(config, key)`。
 - 参考图优先传 URL，其次本地绝对路径；缓存键包含 model，换模型自动失效。
@@ -113,7 +114,7 @@
 
 完整接口、接入步骤与示例见 `src/imagegen/README.md`。
 
-### 8.7 内置提供方二：火山方舟 Ark（付费）
+### 8.7 内置提供方：火山方舟 Ark（付费）
 
 | 项 | 值 |
 |---|---|

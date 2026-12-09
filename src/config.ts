@@ -83,6 +83,11 @@ export const DEFAULT_PROVIDERS: NonNullable<MangaConfig["providers"]> = {
 		model: "agnes-image-2.5-flash",
 		apiKeyEnv: "AGNES_API_KEY",
 	},
+	"agnes-cn": {
+		baseUrl: "https://api.agnes-ai.cn/v1",
+		model: "agnes-image-2.5-flash",
+		apiKeyEnv: "AGNES_CN_API_KEY",
+	},
 	ark: {
 		baseUrl: "https://ark.cn-beijing.volces.com/api/v3",
 		model: "doubao-seedream-5-5-261028",

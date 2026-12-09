@@ -9,6 +9,7 @@ import { joinPrompt, refsToImages } from "./shared.ts";
 import type {
 	ImageGenerateRequest,
 	ImageGenerateResult,
+	ImageModelOption,
 	ImageProvider,
 	ImageProviderConfig,
 	ImageProviderTestResult,
@@ -31,6 +32,10 @@ export interface AgnesClientOptions {
 	retries: number;
 	maxDownloadBytes: number;
 	streamChunkBytes: number;
+	/** Provider id; defaults to the international `agnes`. */
+	id?: string;
+	/** Human-readable name used in errors and docs. */
+	label?: string;
 	fetchImpl?: typeof fetch;
 }
 
@@ -90,12 +95,17 @@ function withTimeout(parent: AbortSignal | undefined, timeoutMs: number): { sign
 }
 
 export class AgnesClient implements ImageProvider {
-	readonly id = "agnes";
+	readonly id: string;
+	private readonly label: string;
+	private readonly keyHint: string;
 	private readonly opts: AgnesClientOptions;
 	private readonly fetchImpl: typeof fetch;
 
 	constructor(options: AgnesClientOptions) {
 		this.opts = options;
+		this.id = options.id?.trim().toLowerCase() || "agnes";
+		this.label = options.label ?? (this.id === "agnes" ? "Agnes" : `Agnes（${this.id}）`);
+		this.keyHint = this.id === "agnes" ? "/manga key" : `/manga key --provider ${this.id}`;
 		this.fetchImpl = options.fetchImpl ?? fetch;
 	}
 
@@ -202,7 +212,7 @@ export class AgnesClient implements ImageProvider {
 				format: size.format,
 			};
 		}
-		throw new AgnesError("empty", "Agnes 返回成功但没有 url 或 b64_json");
+		throw new AgnesError("empty", `${this.label} 返回成功但没有 url 或 b64_json`);
 	}
 
 	private async retryAsBase64(options: AgnesGenerateOptions): Promise<AgnesGenerateResult> {
@@ -219,7 +229,7 @@ export class AgnesClient implements ImageProvider {
 		);
 		const data = await this.readResponse(response);
 		const entry = Array.isArray(data?.data) ? data.data[0] : undefined;
-		if (typeof entry?.b64_json !== "string") throw new AgnesError("empty", "Agnes base64 回退失败");
+		if (typeof entry?.b64_json !== "string") throw new AgnesError("empty", `${this.label} base64 回退失败`);
 		await writeBase64ToFile(entry.b64_json, options.outPath);
 		const size = await readImageSize(options.outPath);
 		return {
@@ -250,22 +260,25 @@ export class AgnesClient implements ImageProvider {
 			const detail = truncateMiddle(await safeText(response), 600);
 			const status = response.status;
 			if (status === 401 || status === 403) {
-				throw new AgnesError("auth", `Agnes 鉴权失败（${status}）。请用 /manga key 重新设置 API Key。`, { status, detail });
+				throw new AgnesError("auth", `${this.label} 鉴权失败（${status}）。请用 ${this.keyHint} 重新设置 API Key。`, {
+					status,
+					detail,
+				});
 			}
 			if (status === 400 || status === 404 || status === 422) {
-				throw new AgnesError("invalid", `Agnes 拒绝请求（${status}）。${detail}`, { status, detail });
+				throw new AgnesError("invalid", `${this.label} 拒绝请求（${status}）。${detail}`, { status, detail });
 			}
 			if (RETRYABLE.has(status)) {
-				throw new AgnesError("retryable", `Agnes 暂时不可用（${status}）`, { status, detail });
+				throw new AgnesError("retryable", `${this.label} 暂时不可用（${status}）`, { status, detail });
 			}
-			throw new AgnesError("http", `Agnes 请求失败（${status}）`, { status, detail });
+			throw new AgnesError("http", `${this.label} 请求失败（${status}）`, { status, detail });
 		} catch (error) {
 			if (signal.aborted) {
 				const reason = parentSignal?.aborted ? "已取消" : `请求超时（${this.opts.timeoutMs}ms）`;
 				throw new AgnesError(parentSignal?.aborted ? "aborted" : "timeout", reason);
 			}
 			if (error instanceof AgnesError) throw error;
-			throw new AgnesError("network", `无法连接 Agnes：${error instanceof Error ? error.message : String(error)}`);
+			throw new AgnesError("network", `无法连接 ${this.label}：${error instanceof Error ? error.message : String(error)}`);
 		} finally {
 			dispose();
 		}
@@ -276,7 +289,7 @@ export class AgnesClient implements ImageProvider {
 		try {
 			return JSON.parse(text) as { data?: Array<{ url?: string | null; b64_json?: string | null }> };
 		} catch {
-			throw new AgnesError("parse", "Agnes 返回的不是合法 JSON", { detail: truncateMiddle(text, 400) });
+			throw new AgnesError("parse", `${this.label} 返回的不是合法 JSON`, { detail: truncateMiddle(text, 400) });
 		}
 	}
 
@@ -303,7 +316,7 @@ export class AgnesClient implements ImageProvider {
 
 	/** Generate a tiny 1K image to validate the key. Returns the size. */
 	async testKey(signal?: AbortSignal): Promise<ImageProviderTestResult> {
-		const dir = mkdtempSync(join(tmpdir(), "mz-automanga-key-"));
+		const dir = mkdtempSync(join(tmpdir(), `mz-automanga-${this.id}-key-`));
 		const file = join(dir, "test.png");
 		try {
 			const result = await this.generate({
@@ -321,6 +334,11 @@ export class AgnesClient implements ImageProvider {
 				// ignore
 			}
 		}
+	}
+
+	/** `/manga key --test` entry point. */
+	async test(signal?: AbortSignal): Promise<ImageProviderTestResult> {
+		return this.testKey(signal);
 	}
 }
 
@@ -341,6 +359,24 @@ const AGNES_DEFAULTS = {
 	streamChunkBytes: 64 * 1024,
 };
 
+export const DEFAULT_AGNES_MODEL = "agnes-image-2.5-flash";
+
+/** Mainland-China endpoint. Same API surface, independent API key. */
+export const AGNES_CN_DEFAULTS = {
+	baseUrl: "https://api.agnes-ai.cn/v1",
+	model: DEFAULT_AGNES_MODEL,
+	timeoutMs: AGNES_DEFAULTS.timeoutMs,
+	retries: AGNES_DEFAULTS.retries,
+	maxDownloadBytes: AGNES_DEFAULTS.maxDownloadBytes,
+	streamChunkBytes: AGNES_DEFAULTS.streamChunkBytes,
+};
+
+export const DEFAULT_AGNES_CN_MODEL = AGNES_CN_DEFAULTS.model;
+
+export const AGNES_CN_MODELS: ImageModelOption[] = [
+	{ id: DEFAULT_AGNES_CN_MODEL, label: "Agnes Image 2.5 Flash", note: "国内直连" },
+];
+
 /** Factory used by the provider registry. */
 export function createAgnesProvider(config: ImageProviderConfig): ImageProvider {
 	return new AgnesClient({
@@ -351,6 +387,22 @@ export function createAgnesProvider(config: ImageProviderConfig): ImageProvider 
 		retries: config.retries ?? AGNES_DEFAULTS.retries,
 		maxDownloadBytes: config.maxDownloadBytes ?? AGNES_DEFAULTS.maxDownloadBytes,
 		streamChunkBytes: config.streamChunkBytes ?? AGNES_DEFAULTS.streamChunkBytes,
+		fetchImpl: config.fetchImpl,
+	});
+}
+
+/** Mainland-China provider (`agnes-cn`), uses its own API key. */
+export function createAgnesCnProvider(config: ImageProviderConfig): ImageProvider {
+	return new AgnesClient({
+		id: "agnes-cn",
+		label: "Agnes 国内版",
+		baseUrl: config.baseUrl ?? AGNES_CN_DEFAULTS.baseUrl,
+		apiKey: config.apiKey,
+		model: config.model || AGNES_CN_DEFAULTS.model,
+		timeoutMs: config.timeoutMs ?? AGNES_CN_DEFAULTS.timeoutMs,
+		retries: config.retries ?? AGNES_CN_DEFAULTS.retries,
+		maxDownloadBytes: config.maxDownloadBytes ?? AGNES_CN_DEFAULTS.maxDownloadBytes,
+		streamChunkBytes: config.streamChunkBytes ?? AGNES_CN_DEFAULTS.streamChunkBytes,
 		fetchImpl: config.fetchImpl,
 	});
 }

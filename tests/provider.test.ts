@@ -1,9 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { MangaApp } from "../src/app.ts";
-import { actionProvider, actionStatus } from "../src/actions.ts";
+import { actionKey, actionProvider, actionStatus } from "../src/actions.ts";
+import { loadGlobalConfig } from "../src/config.ts";
 import { DEFAULT_ARK_MODEL, imageProviders } from "../src/imagegen/index.ts";
-import { makeTestProject, tempDir } from "./helpers.ts";
+import { resolveProviderKey } from "../src/keys.ts";
+import { makeTestProject, tempDir, testConfig } from "./helpers.ts";
 
 interface FakeCtxOptions {
 	hasUI?: boolean;
@@ -48,7 +50,7 @@ test("provider without args prints status without UI", async () => {
 	const app = new MangaApp(tempDir());
 	const output = await actionProvider(fakeCtx(cwd) as never, app);
 	assert.match(output, /当前绘制模型：agnes\/agnes-image-2\.5-flash/);
-	assert.match(output, /可用提供方：agnes、ark/);
+	assert.match(output, /可用提供方：agnes、agnes-cn、ark/);
 	assert.equal(app.active?.project.image.provider, "agnes");
 });
 
@@ -124,4 +126,39 @@ test("provider ark accepts a custom model id interactively", async () => {
 	});
 	await actionProvider(ctx as never, app, "ark");
 	assert.equal(app.active?.project.image.model, "doubao-seedream-custom-000000");
+});
+
+test("provider agnes-cn uses the mainland default model", async () => {
+	const { cwd } = makeTestProject();
+	const app = new MangaApp(tempDir());
+	const output = await actionProvider(fakeCtx(cwd) as never, app, "agnes-cn");
+	assert.match(output, /agnes-cn.*agnes-image-2\.5-flash/);
+	assert.equal(app.active?.project.image.provider, "agnes-cn");
+	assert.equal(app.active?.project.image.model, "agnes-image-2.5-flash");
+
+	const status = actionStatus(fakeCtx(cwd) as never, app);
+	assert.match(status, /绘制模型：agnes-cn\/agnes-image-2\.5-flash/);
+});
+
+test("agnes-cn has its own API key environment variable", () => {
+	const config = testConfig();
+	const agentDir = tempDir();
+	const env = { AGNES_API_KEY: "intl-key", AGNES_CN_API_KEY: "cn-key" } as NodeJS.ProcessEnv;
+	assert.equal(resolveProviderKey(config, agentDir, "agnes", env)?.key, "intl-key");
+	assert.equal(resolveProviderKey(config, agentDir, "agnes-cn", env)?.key, "cn-key");
+	assert.equal(
+		resolveProviderKey(config, agentDir, "agnes-cn", { AGNES_API_KEY: "intl-key" } as NodeJS.ProcessEnv),
+		undefined,
+	);
+});
+
+test("agnes and agnes-cn store separate API keys", async () => {
+	const { cwd } = makeTestProject();
+	const app = new MangaApp(tempDir());
+	await actionKey(fakeCtx(cwd) as never, app, { provider: "agnes", key: "intl-key" });
+	await actionKey(fakeCtx(cwd) as never, app, { provider: "agnes-cn", key: "cn-key" });
+	const config = loadGlobalConfig(app.agentDir);
+	assert.equal(config.providers.agnes.apiKey, "intl-key");
+	assert.equal(config.providers["agnes-cn"]?.apiKey, "cn-key");
+	assert.equal(config.agnes.apiKey, "intl-key");
 });
