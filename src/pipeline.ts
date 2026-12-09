@@ -417,6 +417,19 @@ export class MangaPipeline {
 		if (applyCharacterRefsToBible(bible, manifest)) {
 			writeJsonAtomic(join(this.store.root, "bible.json"), bible);
 		}
+		// Silent ignores are dangerous: the user may believe their upload is
+		// driving the character design while the model generates from scratch.
+		const used = new Set((bible.cast ?? []).flatMap((member) => member.userRefs ?? []));
+		const unused = manifest.files.filter((file) => !used.has(file.file));
+		if (unused.length > 0) {
+			const names = unused.slice(0, 3).map((file) => file.originalName || file.file).join("、");
+			const suffix = unused.length > 3 ? ` 等 ${unused.length} 张` : "";
+			this.ui.notify(
+				`${names}${suffix}未匹配到任何角色，本次不会作为参考图使用。` +
+					`文件名包含角色 id 或姓名可自动匹配，也可以在 bible.json 的 cast[].userRefs 中手动指定。`,
+				"warning",
+			);
+		}
 	}
 
 	async runCharacterImages(force = false, onlyId?: string): Promise<void> {
@@ -438,11 +451,28 @@ export class MangaPipeline {
 					force,
 					onlyId,
 					onProgress: (progress) => {
-						this.report(`${progress.label} ${progress.index}/${progress.total}`);
+						const suffix = progress.error ? ` · ${progress.error}` : "";
+						this.report(`${progress.label} ${progress.index}/${progress.total}${suffix}`);
 					},
 				});
-				this.store.finishRun(run.id, { status: "success" });
-				this.ui.notify(`角色立绘：成功 ${result.done}，跳过 ${result.skipped}，失败 ${result.failed}。`, result.failed ? "warning" : "info");
+				const outputs = (bible?.cast ?? [])
+					.map((member) => member.refSheet || `characters/${member.id}/ref.png`)
+					.filter((rel) => existsSync(resolveWithin(this.store.root, rel)));
+				// Partial success is not enough: the storyboard requires every cast
+				// sheet. Stop here with the real provider errors instead of letting the
+				// cast gate auto-approve and blaming the storyboard later.
+				if (result.failed > 0 || (cast.length > 0 && result.done + result.skipped === 0)) {
+					const message = result.failed
+						? `角色立绘生成失败（成功 ${result.done} / 跳过 ${result.skipped} / 失败 ${result.failed}）：${result.failures.slice(0, 3).join("；")}`
+						: "没有生成任何角色立绘";
+					this.store.finishRun(run.id, { status: "error", error: message, outputFiles: outputs });
+					this.ui.notify(message, "error");
+					if (this.store.phase === "character_images") this.store.markError(message, run.id);
+					this.ui.updateStatus(this.store);
+					return;
+				}
+				this.store.finishRun(run.id, { status: "success", outputFiles: outputs });
+				this.ui.notify(`角色立绘：成功 ${result.done}，跳过 ${result.skipped}，失败 ${result.failed}。`, "info");
 				// The stage normally runs at character_images. Manual regen (`/manga cast --regen`)
 				// can happen later; do not force an illegal transition there.
 				if (["design", "cast", "character_images"].includes(this.store.phase)) {
@@ -461,6 +491,13 @@ export class MangaPipeline {
 	private async runCastGate(): Promise<void> {
 		this.beginStage("角色确认");
 		const bible = this.store.readBible();
+		const refCheck = validateRefImages(bible, this.store.root);
+		if (refCheck.issues.length > 0) {
+			// Never let the cast gate approve a cast without sheets: the storyboard
+			// would fail every time and the error would point at the wrong stage.
+			this.recoverMissingRefs("角色闸门发现立绘缺失", refCheck.issues);
+			return;
+		}
 		const summary = [
 			`角色：${(bible?.cast ?? []).map((member) => `${member.name}(${member.id})`).join("、")}`,
 			`画风：${this.project.style.label} · ${this.project.style.ratio}`,
@@ -491,6 +528,13 @@ export class MangaPipeline {
 	// ---------------------------------------------------------------------
 
 	async runStoryboard(feedback?: string, force = false): Promise<void> {
+		const refCheck = validateRefImages(this.store.readBible(), this.store.root);
+		if (refCheck.issues.length > 0) {
+			// Legacy projects may already sit at storyboard with missing sheets. Do
+			// not burn two agent attempts on an impossible validation.
+			this.recoverMissingRefs("分镜前检查发现角色立绘缺失", refCheck.issues);
+			return;
+		}
 		await this.ensureAdaptationLevel();
 		this.beginStage("分镜 / 提示词", "分镜师");
 		await this.locked("storyboard", async () => {
@@ -606,8 +650,9 @@ export class MangaPipeline {
 		const message = `${prefix}：${issues.slice(0, 3).join("；")}`;
 		const attempts = this.store.state.runs.filter((item) => item.phase === "character_images").length;
 		if (attempts >= 2) {
-			this.ui.notify(`${message}（已自动重跑过立绘，停止并等待手动修复）`, "error");
-			this.store.markError(message);
+			const stopped = `${message}（已自动重跑过立绘，停止并等待手动修复）`;
+			this.ui.notify(stopped, "error");
+			this.store.markError(stopped);
 		} else {
 			this.ui.notify(`${message}，退回立绘阶段`, "error");
 			this.store.transition("character_images");

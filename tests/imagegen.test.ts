@@ -7,6 +7,7 @@ import {
 	DEFAULT_IMAGE,
 	ImageGenError,
 	createImageProvider,
+	generateCharacterImages,
 	generatePanelImages,
 	imageProviders,
 	registerImageProvider,
@@ -174,4 +175,23 @@ test("provider registry exposes built-ins and accepts custom factories", () => {
 		return provider;
 	});
 	assert.equal(createImageProvider("fake-test", { model: "m", apiKey: "k" }).id, "fake");
+});
+
+test("character image failures keep their provider error for the pipeline", async () => {
+	const root = mkdtempSync(join(tmpdir(), "mz-imagegen-char-fail-"));
+	const bible = makeBible();
+	bible.cast[0].refPrompt = "character reference sheet, neutral background";
+	const { workspace } = makeWorkspace(root);
+	workspace.readBible = () => bible;
+	const provider: ImageProvider = {
+		id: "flaky",
+		async generate() {
+			throw new Error("agnes-cn 暂时不可用（429）");
+		},
+	};
+	const result = await generateCharacterImages({ workspace, config: { ...DEFAULT_IMAGE }, provider, force: true });
+	assert.equal(result.done, 0);
+	assert.equal(result.failed, 1);
+	assert.equal(result.failures.length, 1);
+	assert.match(result.failures[0], /Lin：agnes-cn 暂时不可用（429）/);
 });

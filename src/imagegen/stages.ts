@@ -84,9 +84,17 @@ function resolvePanelRefs(
 	return { rels, issues: [...issues] };
 }
 
+export interface CharacterImagesResult {
+	done: number;
+	skipped: number;
+	failed: number;
+	/** One human-readable line per failed character (label + provider error). */
+	failures: string[];
+}
+
 export async function generateCharacterImages(
 	options: ImageStageOptions,
-): Promise<{ done: number; skipped: number; failed: number }> {
+): Promise<CharacterImagesResult> {
 	const { workspace, config, provider, signal } = options;
 	const bible = workspace.readBible();
 	if (!bible) throw new Error("bible.json 缺失，无法生成角色立绘");
@@ -94,6 +102,13 @@ export async function generateCharacterImages(
 	let done = 0;
 	let skipped = 0;
 	let failed = 0;
+	const failures: string[] = [];
+	const fail = (label: string, error: unknown) => {
+		failed++;
+		const message = messageOf(error);
+		failures.push(`${label}：${message}`);
+		return message;
+	};
 	const cast = options.onlyId ? bible.cast.filter((member) => member.id === options.onlyId) : bible.cast;
 	if (options.onlyId && cast.length === 0) throw new Error(`找不到角色: ${options.onlyId}`);
 	const total = cast.length;
@@ -117,13 +132,13 @@ export async function generateCharacterImages(
 				done++;
 				options.onProgress?.({ kind: "char-done", label, index: index + 1, total });
 			} catch (error) {
-				failed++;
+				const message = fail(label, error);
 				options.onProgress?.({
 					kind: "char-fail",
 					label,
 					index: index + 1,
 					total,
-					error: messageOf(error),
+					error: message,
 				});
 			}
 			continue;
@@ -137,8 +152,8 @@ export async function generateCharacterImages(
 
 		const prompt = characterPrompt(workspace, member);
 		if (!prompt) {
-			failed++;
-			options.onProgress?.({ kind: "char-fail", label, index: index + 1, total, error: "缺少 refPrompt" });
+			const message = fail(label, "缺少 refPrompt");
+			options.onProgress?.({ kind: "char-fail", label, index: index + 1, total, error: message });
 			continue;
 		}
 		try {
@@ -162,18 +177,18 @@ export async function generateCharacterImages(
 			options.onProgress?.({ kind: "char-done", label, index: index + 1, total });
 		} catch (error) {
 			if (error instanceof ImageGenError && (error.code === "auth" || error.code === "aborted")) throw error;
-			failed++;
+			const message = fail(label, error);
 			options.onProgress?.({
 				kind: "char-fail",
 				label,
 				index: index + 1,
 				total,
-				error: messageOf(error),
+				error: message,
 			});
 		}
 	}
 	workspace.refreshStats();
-	return { done, skipped, failed };
+	return { done, skipped, failed, failures };
 }
 
 function previousPanelRel(workspace: ImageGenWorkspace, pageIndex: number, panelIndex: number): string | undefined {

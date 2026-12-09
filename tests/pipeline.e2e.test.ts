@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { AgnesClient, generatePanelImages } from "../src/imagegen/index.ts";
+import { AgnesClient, generatePanelImages, type ImageProvider } from "../src/imagegen/index.ts";
 import { createProjectImageWorkspace } from "../src/imagegen-adapter.ts";
 import { MangaPipeline, type RoleRunner } from "../src/pipeline.ts";
 import { composeStylePrompt } from "../src/config.ts";
@@ -314,4 +314,154 @@ test("script gate records assumptions when the user chooses to continue", async 
 	assert.equal(store.state.phase, "design");
 	assert.ok(existsSync(join(store.root, "source", "clarifications.md")));
 	assert.match(readFileSync(join(store.root, "source", "clarifications.md"), "utf8"), /按已故的哥哥处理/);
+});
+
+function bibleWithCast(project: MangaProject): Bible {
+	return {
+		schemaVersion: 1,
+		title: project.title,
+		logline: "l",
+		genre: [],
+		tone: "",
+		audience: "",
+		art: { preset: project.style.preset, stylePrompt: composeStylePrompt(project.style), letteringStyle: "", palette: [] },
+		world: { locations: [] },
+		cast: [
+			{
+				id: "lin",
+				name: "林澈",
+				role: "protagonist",
+				canonical: "seventeen-year-old Chinese girl",
+				outfits: { default: "navy blazer" },
+				refPrompt: "character reference sheet, seventeen-year-old Chinese girl, neutral background, no watermark",
+				refSheet: "characters/lin/ref.png",
+			},
+		],
+	};
+}
+
+test("character image failures stop the pipeline before the cast gate", async () => {
+	const { cwd, store, config } = makeTestProject();
+	write(store.root, "bible.json", bibleWithCast(store.project));
+	store.state.phase = "character_images";
+	store.saveState();
+	const ui = fakeUi();
+	const failing: ImageProvider = {
+		id: "flaky",
+		async generate() {
+			throw new Error("agnes-cn 暂时不可用（429）");
+		},
+	};
+	const pipeline = new MangaPipeline({ store, config, ui, agentDir: cwd, runner: fakeRunner(), client: failing });
+	await pipeline.next();
+
+	assert.equal(store.state.phase, "error");
+	assert.equal(store.gate("cast").status, "pending", "a failed cast stage must not approve the gate");
+	assert.match(store.state.lastError?.message ?? "", /角色立绘生成失败/);
+	assert.match(store.state.lastError?.message ?? "", /agnes-cn 暂时不可用/);
+	const run = store.state.runs.find((item) => item.phase === "character_images");
+	assert.equal(run?.status, "error");
+	assert.match(run?.error ?? "", /agnes-cn 暂时不可用/);
+	assert.ok(ui.state.notes.some((note) => note.includes("角色立绘生成失败")));
+	assert.equal(existsSync(join(store.root, "characters", "lin", "ref.png")), false);
+});
+
+test("cast gate with missing sheets falls back to character images instead of approving", async () => {
+	const { cwd, store, config } = makeTestProject();
+	write(store.root, "bible.json", bibleWithCast(store.project));
+	store.state.phase = "cast_gate";
+	store.saveState();
+	const ui = fakeUi();
+	let ran = 0;
+	const pipeline = new MangaPipeline({
+		store,
+		config,
+		ui,
+		agentDir: cwd,
+		runner: async () => {
+			ran++;
+			throw new Error("cast gate must not run an agent");
+		},
+	});
+	await pipeline.next();
+
+	assert.equal(ran, 0);
+	assert.equal(store.state.phase, "character_images", "missing sheets must send the project back to character_images");
+	assert.equal(store.gate("cast").status, "pending");
+	assert.ok(ui.state.notes.some((note) => note.includes("角色闸门发现立绘缺失")));
+});
+
+test("storyboard preflight rejects missing sheets without spending agent attempts", async () => {
+	const { cwd, store, config } = makeTestProject();
+	write(store.root, "bible.json", bibleWithCast(store.project));
+	write(store.root, "source/analysis.json", {
+		schemaVersion: 1,
+		format: "novel",
+		language: "zh",
+		titleSuggestion: store.project.title,
+		logline: "l",
+		pageEstimate: 1,
+		scenes: [{ id: "s1", title: "天台", summary: "等待", characters: ["lin"], beats: ["等待"] }],
+		status: "clear",
+		issues: [],
+		assumptions: [],
+	});
+	store.state.phase = "storyboard";
+	store.saveState();
+	const ui = fakeUi();
+	let ran = 0;
+	const pipeline = new MangaPipeline({
+		store,
+		config,
+		ui,
+		agentDir: cwd,
+		runner: async () => {
+			ran++;
+			throw new Error("storyboard must not run without cast sheets");
+		},
+	});
+	await pipeline.next();
+
+	assert.equal(ran, 0);
+	assert.equal(store.state.phase, "character_images");
+	assert.ok(ui.state.notes.some((note) => note.includes("分镜前检查发现角色立绘缺失")));
+});
+
+test("missing sheets stop after the automatic recovery attempts", async () => {
+	const { cwd, store, config } = makeTestProject();
+	write(store.root, "bible.json", bibleWithCast(store.project));
+	store.state.phase = "cast_gate";
+	store.state.runs.push(
+		{ id: "r1", role: "code", phase: "character_images", status: "error", startedAt: "", endedAt: "" },
+		{ id: "r2", role: "code", phase: "character_images", status: "error", startedAt: "", endedAt: "" },
+	);
+	store.saveState();
+	const ui = fakeUi();
+	const pipeline = new MangaPipeline({ store, config, ui, agentDir: cwd, runner: fakeRunner() });
+	await pipeline.next();
+
+	assert.equal(store.state.phase, "error");
+	assert.match(store.state.lastError?.message ?? "", /角色闸门发现立绘缺失/);
+	assert.match(store.state.lastError?.message ?? "", /已自动重跑过立绘/);
+});
+
+test("unmatched user reference images produce a visible warning", async () => {
+	const { cwd, store, config } = makeTestProject();
+	write(store.root, "source/character-refs/manifest.json", {
+		schemaVersion: 1,
+		mode: "restyle",
+		inputPath: "/tmp/two-people.png",
+		files: [
+			{ file: "source/character-refs/01-a.png", originalPath: "/tmp/a.png", originalName: "a.png" },
+			{ file: "source/character-refs/02-b.png", originalPath: "/tmp/b.png", originalName: "b.png" },
+		],
+	});
+	store.state.phase = "design";
+	store.saveState();
+	const ui = fakeUi();
+	const pipeline = new MangaPipeline({ store, config, ui, agentDir: cwd, runner: fakeRunner() });
+	await pipeline.next();
+
+	assert.equal(store.state.phase, "character_images");
+	assert.ok(ui.state.notes.some((note) => note.includes("未匹配到任何角色")), ui.state.notes.join(" | "));
 });
