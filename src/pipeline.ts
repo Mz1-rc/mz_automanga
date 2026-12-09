@@ -10,6 +10,13 @@ import { applyCharacterRefsToBible, readCharacterRefManifest } from "./character
 import { resolveProviderKey } from "./keys.ts";
 import { readJson, readText, resolveWithin, writeAtomic, writeJsonAtomic, ensureDir, fileExists, nowIso } from "./paths.ts";
 import { ensureProjectWebPreviews } from "./previews.ts";
+import {
+	clearReviewProgress,
+	describeReviewProgress,
+	readReviewProgress,
+	writeReviewProgress,
+	type ReviewProgress,
+} from "./review-progress.ts";
 import { buildSystemPrompt, buildTaskPrompt } from "./prompts.ts";
 import type { ImageArchiveFormat } from "./export.ts";
 import { phaseLabel } from "./ui.ts";
@@ -40,6 +47,9 @@ export type RoleRunner = (options: RoleRunOptions) => Promise<RoleRunResult>;
 
 /** Maximum number of automatic panel regenerations per panel during one review. */
 export const MAX_REVIEW_REGENERATIONS = 3;
+
+/** How to handle an interrupted review checkpoint. */
+export type ReviewResumeMode = "ask" | "resume" | "restart";
 
 export interface PipelineUi extends GateUi {
 	updateStatus(store: ProjectStore, status?: RunStatus, activeUsage?: RunUsage): void;
@@ -833,8 +843,12 @@ export class MangaPipeline {
 	 * Panels with a blocker/major issue are regenerated; each panel is
 	 * regenerated at most MAX_REVIEW_REGENERATIONS times. The concise human
 	 * report is written to qa/review-report.md and is not printed in chat.
+	 *
+	 * Progress is checkpointed to qa/review-progress.json after every page and
+	 * regeneration. If a run is aborted or crashes, the next run asks whether
+	 * to continue the checkpoint or start over.
 	 */
-	async reviewImages(): Promise<void> {
+	async reviewImages(options: { resume?: ReviewResumeMode } = {}): Promise<void> {
 		this.beginStage("AI 视觉审阅", "视觉审阅");
 		await this.locked("reviewer", async () => {
 			const pages = this.store
@@ -853,96 +867,209 @@ export class MangaPipeline {
 				return;
 			}
 
-			const issues = new Map<string, ReviewIssue>();
-			const attempts = new Map<string, number>();
-			const reviewed = new Set<string>();
-			const regenerated = new Set<string>();
-			let rounds = 0;
-			let affected = new Set(pages.map((entry) => entry.key));
-
-			for (let round = 1; round <= MAX_REVIEW_REGENERATIONS + 1; round++) {
-				if (this.signal?.aborted) throw new Error("已取消");
-				const active = pages.filter((entry) => affected.has(entry.key));
-				if (active.length === 0) break;
-				rounds = round;
-				for (const [index, entry] of active.entries()) {
-					if (this.signal?.aborted) throw new Error("已取消");
-					const pageId = entry.key;
-					const target = `qa/review/${pageId}.json`;
-					this.report(`第 ${round} 轮审阅 ${pageId}（${index + 1}/${active.length}）`, {
-						step: index + 1,
-						total: active.length,
-					});
-					const result = await this.runRoleWithRetry("reviewer", {
-						pageIndex: entry.page.index,
-						pageId,
-						targets: [target],
-					});
-					if (!result.ok) throw new Error(`视觉审阅输出未通过校验：${result.issues.join("；")}`);
-					const report = readJson<ReviewReport>(resolveWithin(this.store.root, target));
-					for (const key of [...issues.keys()]) {
-						if (key.startsWith(`${pageId}/`)) issues.delete(key);
-					}
-					for (const issue of report?.issues ?? []) {
-						const key = normalizeReviewPanel(issue.panel, pageId);
-						if (key) issues.set(key, { ...issue, panel: key });
-					}
-					for (const panel of entry.page.panels) {
-						if (panel.image?.file && fileExists(resolveWithin(this.store.root, panel.image.file))) {
-							reviewed.add(`${pageId}/${panel.id}`);
-						}
-					}
+			const pageMap = new Map(pages.map((entry) => [entry.key, entry]));
+			let progress = readReviewProgress(this.store.root);
+			if (progress) {
+				const decision = await this.chooseReviewResume(progress, options.resume ?? "ask");
+				if (decision === "cancel") {
+					this.ui.notify("已保留上次的 AI 视觉审阅进度；需要时再次运行 /manga review 继续。", "info");
+					this.ui.updateStatus(this.store);
+					return;
 				}
-
-				if (round > MAX_REVIEW_REGENERATIONS) break;
-				const actionable = [...issues.entries()]
-					.filter(([key, issue]) => issue.severity !== "minor" && (attempts.get(key) ?? 0) < MAX_REVIEW_REGENERATIONS)
-					.filter(([key]) => this.panelHasImage(key));
-				if (actionable.length === 0) break;
-
-				affected = new Set();
-				for (const [key, issue] of actionable) {
-					if (this.signal?.aborted) throw new Error("已取消");
-					const attempt = (attempts.get(key) ?? 0) + 1;
-					attempts.set(key, attempt);
-					this.report(`重画 ${key}（第 ${attempt}/${MAX_REVIEW_REGENERATIONS} 次）`);
-					try {
-						await regeneratePanel({
-							workspace: createProjectImageWorkspace(this.store),
-							config: this.config.image,
-							provider: this.getClient(),
-							key,
-							note: reviewFixNote(issue),
-							signal: this.signal,
-						});
-						regenerated.add(key);
-						affected.add(key.split("/")[0]);
-					} catch (error) {
-						if (error instanceof ImageGenError && (error.code === "auth" || error.code === "aborted")) throw error;
-						this.ui.notify(`重画 ${key} 失败：${messageOf(error)}`, "warning");
-					}
+				if (decision === "restart") {
+					clearReviewProgress(this.store.root);
+					progress = undefined;
+					this.ui.notify("已放弃上次审阅进度，重新开始 AI 视觉审阅。", "info");
+				} else {
+					progress = this.sanitizeReviewProgress(progress, pageMap);
+					this.ui.notify(`继续上次 AI 视觉审阅（第 ${progress.round} 轮）。`, "info");
 				}
 			}
 
-			const sortedIssues = [...issues.values()].sort((a, b) => a.panel.localeCompare(b.panel));
+			const state: ReviewProgress = progress ?? {
+				schemaVersion: 1,
+				status: "running",
+				startedAt: nowIso(),
+				updatedAt: nowIso(),
+				round: 1,
+				rounds: 0,
+				stage: "review",
+				activePages: pages.map((entry) => entry.key),
+				reviewedPages: [],
+				affectedPages: [],
+				pendingRegens: [],
+				attempts: {},
+				issues: [],
+				reviewed: [],
+				regenerated: [],
+			};
+			const saveProgress = () => writeReviewProgress(this.store.root, state);
+			saveProgress();
+
+			while (state.round <= MAX_REVIEW_REGENERATIONS + 1) {
+				if (this.signal?.aborted) throw new Error("已取消");
+
+				if (state.stage === "review") {
+					const active = state.activePages
+						.map((key) => pageMap.get(key))
+						.filter((entry): entry is { key: string; page: MangaPage } => Boolean(entry));
+					if (active.length === 0) break;
+
+					for (const [index, entry] of active.entries()) {
+						if (state.reviewedPages.includes(entry.key)) continue;
+						if (this.signal?.aborted) throw new Error("已取消");
+						const pageId = entry.key;
+						const target = `qa/review/${pageId}.json`;
+						this.report(`第 ${state.round} 轮审阅 ${pageId}（${index + 1}/${active.length}）`, {
+							step: index + 1,
+							total: active.length,
+						});
+						const result = await this.runRoleWithRetry("reviewer", {
+							pageIndex: entry.page.index,
+							pageId,
+							targets: [target],
+						});
+						if (!result.ok) throw new Error(`视觉审阅输出未通过校验：${result.issues.join("；")}`);
+						const report = readJson<ReviewReport>(resolveWithin(this.store.root, target));
+						state.issues = state.issues.filter((issue) => !issue.panel.startsWith(`${pageId}/`));
+						for (const issue of report?.issues ?? []) {
+							const key = normalizeReviewPanel(issue.panel, pageId);
+							if (!key) continue;
+							state.issues = state.issues.filter((item) => item.panel !== key);
+							state.issues.push({ ...issue, panel: key });
+						}
+						for (const panel of entry.page.panels) {
+							if (panel.image?.file && fileExists(resolveWithin(this.store.root, panel.image.file))) {
+								const key = `${pageId}/${panel.id}`;
+								if (!state.reviewed.includes(key)) state.reviewed.push(key);
+							}
+						}
+						if (!state.reviewedPages.includes(pageId)) state.reviewedPages.push(pageId);
+						state.rounds = state.round;
+						saveProgress();
+					}
+
+					if (state.round > MAX_REVIEW_REGENERATIONS) break;
+					const actionable = state.issues
+						.filter((issue) => issue.severity !== "minor" && (state.attempts[issue.panel] ?? 0) < MAX_REVIEW_REGENERATIONS)
+						.filter((issue) => this.panelHasImage(issue.panel));
+					if (actionable.length === 0) break;
+
+					state.stage = "regenerate";
+					state.affectedPages = [];
+					state.pendingRegens = actionable.map((issue) => ({
+						key: issue.panel,
+						attempt: (state.attempts[issue.panel] ?? 0) + 1,
+					}));
+					saveProgress();
+				}
+
+				if (state.stage === "regenerate") {
+					while (state.pendingRegens.length > 0) {
+						if (this.signal?.aborted) throw new Error("已取消");
+						const pending = state.pendingRegens[0];
+						const issue = state.issues.find((item) => item.panel === pending.key);
+						state.attempts[pending.key] = pending.attempt;
+						saveProgress();
+						if (!issue || !this.panelHasImage(pending.key)) {
+							state.pendingRegens = state.pendingRegens.slice(1);
+							saveProgress();
+							continue;
+						}
+						this.report(`重画 ${pending.key}（第 ${pending.attempt}/${MAX_REVIEW_REGENERATIONS} 次）`);
+						try {
+							await regeneratePanel({
+								workspace: createProjectImageWorkspace(this.store),
+								config: this.config.image,
+								provider: this.getClient(),
+								key: pending.key,
+								note: reviewFixNote(issue),
+								signal: this.signal,
+							});
+							if (!state.regenerated.includes(pending.key)) state.regenerated.push(pending.key);
+							const pageId = pending.key.split("/")[0];
+							if (!state.affectedPages.includes(pageId)) state.affectedPages.push(pageId);
+							saveProgress();
+						} catch (error) {
+							if (error instanceof ImageGenError && (error.code === "auth" || error.code === "aborted")) {
+								saveProgress();
+								throw error;
+							}
+							this.ui.notify(`重画 ${pending.key} 失败：${messageOf(error)}`, "warning");
+						} finally {
+							state.pendingRegens = state.pendingRegens.filter((item) => item.key !== pending.key);
+							saveProgress();
+						}
+					}
+
+					state.round += 1;
+					state.stage = "review";
+					state.activePages = [...state.affectedPages].sort();
+					state.reviewedPages = [];
+					state.affectedPages = [];
+					state.pendingRegens = [];
+					saveProgress();
+					if (state.activePages.length === 0) break;
+				}
+			}
+
+			const sortedIssues = [...state.issues].sort((a, b) => a.panel.localeCompare(b.panel));
 			const summary: ReviewSummary = {
 				schemaVersion: 1,
 				generatedAt: nowIso(),
-				rounds,
-				reviewed: [...reviewed].sort(),
-				regenerated: [...regenerated].sort(),
+				rounds: state.rounds,
+				reviewed: [...state.reviewed].sort(),
+				regenerated: [...state.regenerated].sort(),
 				issues: sortedIssues,
 				verdict: sortedIssues.length > 0 ? "needs-attention" : "pass",
 			};
 			ensureDir(join(this.store.root, "qa"));
 			writeJsonAtomic(join(this.store.root, "qa", "review.json"), summary);
 			writeAtomic(join(this.store.root, "qa", "review-report.md"), renderReviewMarkdown(summary));
+			state.status = "completed";
+			saveProgress();
+			clearReviewProgress(this.store.root);
 			this.ui.notify(
-				`AI 视觉审阅完成：${rounds} 轮，重画 ${regenerated.size} 格，剩余 ${sortedIssues.length} 个问题。报告已写入 qa/review-report.md。`,
+				`AI 视觉审阅完成：${summary.rounds} 轮，重画 ${summary.regenerated.length} 格，剩余 ${sortedIssues.length} 个问题。报告已写入 qa/review-report.md。`,
 				sortedIssues.length ? "warning" : "info",
 			);
 			this.ui.updateStatus(this.store);
 		});
+	}
+
+	/** Ask before resuming an interrupted review; flags may skip the prompt. */
+	private async chooseReviewResume(
+		progress: ReviewProgress,
+		mode: ReviewResumeMode,
+	): Promise<"resume" | "restart" | "cancel"> {
+		if (mode === "resume") return "resume";
+		if (mode === "restart") return "restart";
+		const summary = describeReviewProgress(progress);
+		if (!this.ui.hasUI) {
+			throw new Error(
+				`发现上次未完成的 AI 视觉审阅进度：\n${summary}\n\n当前没有交互界面，无法确认是否继续。请使用 /manga review --resume 继续上次进度，或 /manga review --fresh 重新开始。`,
+			);
+		}
+		const choice = await this.ui.select(
+			`发现上次未完成的 AI 视觉审阅进度，是否继续？\n\n${summary}`,
+			["继续上次审阅", "重新开始", "取消"],
+		);
+		if (choice === "继续上次审阅") return "resume";
+		if (choice === "重新开始") return "restart";
+		return "cancel";
+	}
+
+	/** Drop entries that no longer exist (pages/pictures changed since the checkpoint). */
+	private sanitizeReviewProgress(
+		progress: ReviewProgress,
+		pages: Map<string, { key: string; page: MangaPage }>,
+	): ReviewProgress {
+		progress.activePages = progress.activePages.filter((key) => pages.has(key));
+		progress.reviewedPages = progress.reviewedPages.filter((key) => progress.activePages.includes(key));
+		progress.affectedPages = progress.affectedPages.filter((key) => pages.has(key));
+		progress.pendingRegens = progress.pendingRegens.filter((entry) => this.panelHasImage(entry.key));
+		progress.issues = progress.issues.filter((issue) => pages.has(issue.panel.split("/")[0]));
+		return progress;
 	}
 
 	private panelHasImage(key: string): boolean {

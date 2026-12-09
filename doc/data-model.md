@@ -359,6 +359,10 @@ idle | intake | script_analysis | script_gate | design | cast | cast_gate
 `/manga review` 先写每页的 `qa/review/page-XXX.json`（reviewer 的原始输出），再汇总为
 `qa/review.json`。`qa/review-report.md` 是给人看的最简问题报告，只列剩余问题，不打印到对话。
 
+运行期间还会写 `qa/review-progress.json` 作为中断检查点：记录当前轮次、已审阅页、
+待重画格、每格重画次数与已发现问题，每完成一页或一次重画就原子更新。审阅正常结束
+或用户选择重新开始时删除；进程中止/崩溃后保留，下次 `/manga review` 会先询问是否继续。
+
 ```json
 {
   "schemaVersion": 1,

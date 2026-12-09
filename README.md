@@ -143,7 +143,7 @@ init
 | `/manga cast [--regen]` | 查看/重生成角色立绘 |
 | `/manga prompt <page-001/panel-01>` | 查看最终提示词 |
 | `/manga qa` | 重新结构审校 |
-| `/manga review` | AI 视觉审阅已生成画面：检查文字清晰/错字/气泡/角色/画风；有 blocker/major 问题的格子自动重画，每格最多 3 次；简短报告写入 `qa/review-report.md`（不在对话中展开） |
+| `/manga review [--resume\|--fresh]` | AI 视觉审阅已生成画面：检查文字清晰/错字/气泡/角色/画风；有 blocker/major 问题的格子自动重画，每格最多 3 次；简短报告写入 `qa/review-report.md`（不在对话中展开）。审阅中断后，下次运行会询问继续上次进度、重新开始或取消；`--resume` / `--fresh` 可跳过询问 |
 | `/manga style [preset]` | 查看/切换画风（会重做立绘、提示词、画面） |
 | `/manga models [role] [provider/id]` | 逐角色设置模型 |
 | `/manga provider [id] [--model <model>]` | 切换绘制模型提供方：`agnes`（国际站，免费，默认）、`agnes-cn`（国内专用，免费，使用独立 Key）或 `ark`（火山方舟 Seedream，付费）；无 id 时交互选择提供方 |
@@ -200,6 +200,7 @@ pages/page-XXX.json       分镜 + 最终 prompt
 pages/page-XXX/panel-XX.png
 qa/report.json|md         审校报告
 qa/review/page-XXX.json   AI 视觉审阅的每页原始结果
+qa/review-progress.json    审阅中断检查点（完成或放弃后自动删除）
 qa/review.json             AI 审阅汇总（含未解决格子）
 qa/review-report.md        最简问题报告（不打印到对话）
 .runs/<runId>/            每次角色运行的 prompt 快照与产物快照
@@ -376,10 +377,10 @@ Ark 内置可选模型：`doubao-seedream-5-5-261028`（默认）、`doubao-seed
 ## 测试
 
 ```bash
-node --experimental-strip-types --test tests/*.test.ts   # 83 个用例
+node --experimental-strip-types --test tests/*.test.ts   # 91 个用例
 ```
 
-测试使用假角色运行器与本地 mock Agnes，零网络、零费用。覆盖：状态迁移/锁、工件白名单与 schema、剧本分析/lettering/空镜校验、角色参考图导入与 direct/restyle（含非 PNG 参考图保留）、分镜参考图缺失/非法路径校验、改编等级与提示词注入、黑白画风颜色锁与灰度兜底、Agnes/Agnes-CN/Ark 重试与流式下载上限、国内外 Agnes Key 分离、图片压缩到 <500 KB、AI 视觉审阅与每格最多 3 次重画、手动重画队列去重与串行处理、Web 只读方法白名单/默认 0.0.0.0/SSE/Range/中文路径/人设图/非 PNG 直出、ZIP/CBZ 导出、完整流水线与缓存跳过、实时 token 回传与剧本闸门通过、图像模块 provider/workspace 解耦、Ark payload/尺寸映射、模型选择与状态显示、错误分层。
+测试使用假角色运行器与本地 mock Agnes，零网络、零费用。覆盖：状态迁移/锁、工件白名单与 schema、剧本分析/lettering/空镜校验、角色参考图导入与 direct/restyle（含非 PNG 参考图保留）、分镜参考图缺失/非法路径校验、改编等级与提示词注入、黑白画风颜色锁与灰度兜底、Agnes/Agnes-CN/Ark 重试与流式下载上限、国内外 Agnes Key 分离、图片压缩到 <500 KB、AI 视觉审阅与每格最多 3 次重画、审阅中断检查点与确认续跑、手动重画队列去重与串行处理、Web 只读方法白名单/默认 0.0.0.0/SSE/Range/中文路径/人设图/非 PNG 直出、ZIP/CBZ 导出、完整流水线与缓存跳过、实时 token 回传与剧本闸门通过、图像模块 provider/workspace 解耦、Ark payload/尺寸映射、模型选择与状态显示、错误分层。
 
 ## 文档
 

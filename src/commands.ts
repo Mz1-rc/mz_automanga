@@ -44,7 +44,7 @@ interface Parsed {
 	flags: Record<string, string | boolean>;
 }
 
-const BOOLEAN_FLAGS = new Set(["force", "final", "open", "regen", "test", "vision", "no-export", "cbz"]);
+const BOOLEAN_FLAGS = new Set(["force", "final", "open", "regen", "test", "vision", "no-export", "cbz", "fresh", "resume"]);
 const VALUE_FLAGS = new Set(["script", "dir", "title", "style", "custom", "ratio", "adaptation", "host", "port", "note", "refs", "ref-mode", "key", "auto", "provider", "model", "unit"]);
 
 export function parseArgs(input: string): Parsed {
@@ -111,7 +111,9 @@ const HELP = `mz_automanga · 多 Agent 漫画流水线
   /manga cast [--regen]    查看/重生成角色立绘
   /manga prompt <page-001/panel-01>
   /manga qa                重新结构审校
-  /manga review            AI 视觉审阅已生成画面（问题格自动重画，最多 3 次）
+  /manga review [--resume|--fresh]
+                     AI 视觉审阅已生成画面（问题格自动重画，最多 3 次）；
+                     有上次未完成进度时会询问是否继续，--resume/--fresh 可跳过询问
   /manga style [preset]    查看/切换画风（会提示影响范围）
   /manga models [role] [provider/id]
   /manga provider [id] [--model <model>]  切换提供方；无 id 时交互选择（agnes / agnes-cn / ark）
@@ -248,7 +250,13 @@ export async function handleMangaCommand(
 				ctx.ui.notify(actionQa(ctx, app), "info");
 				return;
 			case "review":
-				ctx.ui.notify(actionReview(ctx, app), "info");
+				if (bool(flags, "fresh") && bool(flags, "resume")) throw new Error("--fresh 与 --resume 只能选择其一");
+				ctx.ui.notify(
+					actionReview(ctx, app, {
+						resume: bool(flags, "fresh") ? "restart" : bool(flags, "resume") ? "resume" : "ask",
+					}),
+					"info",
+				);
 				return;
 			case "style":
 				ctx.ui.notify(await actionStyle(ctx, app, rest || undefined), "info");

@@ -5,7 +5,7 @@ import { createProviderFromConfig } from "./imagegen-adapter.ts";
 import { resolveProviderKey, maskKey, saveProviderKey } from "./keys.ts";
 import { ImageGenError, imageProviders } from "./imagegen/index.ts";
 import { ensureDir, listDirs, resolveWithin, writeAtomic, writeJsonAtomic } from "./paths.ts";
-import { MangaPipeline, gateIdForPhase, isRole, roleForPhase, roleLabel, pipelineSummary, type PipelineUi } from "./pipeline.ts";
+import { MangaPipeline, gateIdForPhase, isRole, roleForPhase, roleLabel, pipelineSummary, type PipelineUi, type ReviewResumeMode } from "./pipeline.ts";
 import type { ImageArchiveFormat } from "./export.ts";
 import { ensureProjectWebPreviews } from "./previews.ts";
 import { listProjects, ProjectStore } from "./state.ts";
@@ -889,13 +889,15 @@ export function actionQa(ctx: ActionCtx, app: AppLike): string {
 }
 
 /** AI visual review of generated images; regenerates failing panels (max 3 attempts each). */
-export function actionReview(ctx: ActionCtx, app: AppLike): string {
+export function actionReview(ctx: ActionCtx, app: AppLike, options: { resume?: ReviewResumeMode } = {}): string {
 	const { store } = app.ensure(ctx.cwd);
 	const stats = store.refreshStats();
 	if (stats.images === 0) {
 		throw new Error("还没有可审阅的画面。请先完成出图，再运行 /manga review。");
 	}
-	return startBackground(ctx, app, "AI 视觉审阅", (pipeline) => pipeline.reviewImages());
+	return startBackground(ctx, app, "AI 视觉审阅", (pipeline) =>
+		pipeline.reviewImages({ resume: options.resume ?? "ask" }),
+	);
 }
 
 function setAutoGates(store: ProjectStore, on: boolean): void {

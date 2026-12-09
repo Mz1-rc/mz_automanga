@@ -139,6 +139,11 @@ export function registerMangaTool(pi: ExtensionAPI, app: MangaApp): void {
 				StringEnum(["zip", "cbz"], { description: "export 的打包格式；默认 zip（仅图片的普通 zip）" }),
 			),
 			auto: Type.Optional(Type.Boolean({ description: "set_auto 开启/关闭全自动" })),
+			review_mode: Type.Optional(
+				StringEnum(["ask", "resume", "restart"], {
+					description: "review 遇到上次未完成进度时：ask=询问（默认）、resume=继续、restart=重新开始",
+				}),
+			),
 			run_id: Type.Optional(Type.String({ description: "rollback 的运行快照 id" })),
 			slug: Type.Optional(Type.String({ description: "open 的项目 slug" })),
 		}),
@@ -215,7 +220,7 @@ export function registerMangaTool(pi: ExtensionAPI, app: MangaApp): void {
 				case "qa":
 					return text(actionQa(actionCtx, app));
 				case "review":
-					return text(actionReview(actionCtx, app));
+					return text(actionReview(actionCtx, app, { resume: params.review_mode ?? "ask" }));
 				case "style":
 					return text(await actionStyle(actionCtx, app, params.style));
 				case "provider":
